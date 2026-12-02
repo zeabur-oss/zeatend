@@ -402,15 +402,6 @@ impl JoinConfig {
             ));
         }
         check_disable(self.distribution, &self.disable)?;
-        if let Some(memory) = self.memory {
-            if self.distribution != Distribution::K3s {
-                return Err(PlanError::Config(format!(
-                    "memory: only K3s takes a memory preset; remove it for {}",
-                    self.distribution.title()
-                )));
-            }
-            memory.check()?;
-        }
         self.api_server.check()?;
         self.network.check(self.distribution)?;
         registry::check(
@@ -553,6 +544,15 @@ impl Config {
                     .to_owned(),
             ));
         }
+        if let Some(memory) = self.memory {
+            if self.distribution != Distribution::K3s {
+                return Err(PlanError::Config(format!(
+                    "memory: only K3s takes a memory preset; remove it for {}",
+                    self.distribution.title()
+                )));
+            }
+            memory.check()?;
+        }
         self.api_server.check()?;
         self.network.check(self.distribution)?;
         registry::check(
@@ -612,6 +612,34 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(join.contains("network.interface"), "{join}");
+    }
+
+    #[test]
+    fn memory_takes_a_preset_and_custom_takes_both_values() {
+        assert_eq!(Config::parse("{}\n").unwrap().memory, None);
+        assert_eq!(
+            Config::parse("memory: {preset: large}\n").unwrap().memory,
+            Some(MemoryPreset::Large)
+        );
+        assert_eq!(
+            Config::parse("memory: {preset: custom, kubeReservedMib: 3072, gomemlimitMib: 2560}\n")
+                .unwrap()
+                .memory,
+            Some(MemoryPreset::Custom {
+                kube_reserved_mib: 3072,
+                gomemlimit_mib: 2560
+            })
+        );
+        for refused in [
+            "memory: {preset: huge}\n",
+            "memory: {preset: custom, kubeReservedMib: 3072}\n",
+            "memory: {preset: large, gomemlimitMib: 2560}\n",
+            "memory: {preset: custom, kubeReservedMib: 2048, gomemlimitMib: 2560}\n",
+            "distribution: rke2\nmemory: {preset: large}\n",
+            "distribution: kubesolo\nmemory: {preset: small}\n",
+        ] {
+            assert!(Config::parse(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

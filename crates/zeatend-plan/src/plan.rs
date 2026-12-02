@@ -273,10 +273,10 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     let mut findings: Vec<Finding> = node_name::localhost_note(&node_name, facts)
         .into_iter()
         .collect();
-    let memory = config
+    let preset = config
         .memory
         .unwrap_or_else(|| MemoryPreset::of(facts.memory_mib));
-    let tuning = HostTuning::new(config.distribution, memory);
+    let tuning = HostTuning::new(config.distribution, preset);
     if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet)
         && kept.system + kept.kube + kept.eviction_hard >= facts.memory_mib
     {
@@ -369,7 +369,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
         distribution: config.distribution,
         node_name,
         release,
-        memory,
+        memory: preset,
         tuning,
         host_file_paths: host_files.iter().map(|f| f.path.clone()).collect(),
         removed_files: registry::removed(&facts.registry_files, &host_files),
@@ -929,6 +929,25 @@ mod tests {
         assert!(
             plan.host_file_paths
                 .contains(&crate::k3s::MEMORY_DROP_IN.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_configured_preset_wins_over_the_host_size_unless_no_pod_would_fit() {
+        let on = |memory_mib| Facts {
+            memory_mib,
+            ..facts()
+        };
+        let large = config("memory: {preset: large}");
+        let plan = plan(&large, &on(8192)).unwrap();
+        assert_eq!(plan.memory, MemoryPreset::Large);
+        assert_eq!(plan.tuning.memory_high_mib, Some(3072));
+        assert!(matches!(plan(&large, &on(3500)), Err(PlanError::Config(_))));
+        assert_eq!(
+            plan(&config("memory: {preset: small}"), &on(8192))
+                .unwrap()
+                .tuning,
+            plan(&config("{}"), &on(1950)).unwrap().tuning
         );
     }
 

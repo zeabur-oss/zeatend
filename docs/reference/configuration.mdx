@@ -42,6 +42,7 @@ apiServer:
 | `host.nodeName` | The host name | The node's name in Kubernetes. |
 | `host.requireEncryptedDisk` | `false` | Stop the install when the cluster's data isn't on an encrypted disk. |
 | `storage.longhorn` | `false` | Prepare the node for Longhorn; see [Longhorn](#longhorn). K3s and RKE2 only. |
+| `memory.preset` | From the host's memory | `small`, `medium`, `large` or `custom`: the memory kept for K3s; see [Memory preset](#memory-preset). K3s only. |
 | `telemetry` | `true` | `false` turns off the [experience program](telemetry.mdx). |
 
 ### The node name
@@ -64,6 +65,28 @@ The Zeabur catalog installs Longhorn on clusters of more than one node. Longhorn
 - When multipathd runs, it writes `/etc/multipath/conf.d/zeatend-longhorn.conf`, which keeps multipathd off Longhorn's disks, and restarts multipathd when that file changed.
 
 `plan` lists only what the node lacks, so an `apply` right after another changes nothing. `zeatend doctor` reports what a node lacks. `zeatend node add` turns it on in the configuration of each new node, and tells you to turn it on on the server where you run it. Zeatend doesn't install Longhorn itself. `uninstall` removes the two files and keeps the packages.
+
+### Memory preset
+
+The preset sets three values on a K3s server: `kube-reserved`, the memory the kubelet keeps from pods for K3s and containerd; `GOMEMLIMIT`, the memory size at which `k3s server` collects garbage more often; and on `large` and `custom`, `MemoryHigh` on the `k3s` service.
+
+| Preset | `kube-reserved` | `GOMEMLIMIT` | `MemoryHigh` | For |
+| --- | --- | --- | --- | --- |
+| `small` | 100 MiB | 600 MiB | None | The default on a host with 4 GiB or less. |
+| `medium` | 1530 MiB | 1530 MiB | None | The default on a host with more than 4 GiB. |
+| `large` | 3072 MiB | 2073 MiB | 3072 MiB | A control plane with many operators or CRDs. |
+| `custom` | `kubeReservedMib` | `gomemlimitMib` | `kubeReservedMib` | Values from `zeatend doctor`. |
+
+```yaml
+memory:
+  preset: custom
+  kubeReservedMib: 4051
+  gomemlimitMib: 2954
+```
+
+On `large` and `custom`, `kube-reserved` is a real budget: when K3s and containerd use more, the kernel slows them down and reclaims their memory. The pods aren't in the `k3s` service, so the budget doesn't apply to them. `GOMEMLIMIT` is 90% of the budget less 768 MiB for containerd, its shims and the kernel, as measured with 110 pods. A custom `gomemlimitMib` can't be larger than `kubeReservedMib`.
+
+A larger preset leaves less memory for pods. `plan` stops when a preset leaves no memory for pods. A change restarts K3s, so the Kubernetes API stops answering for a short time. Choose a preset when `zeatend doctor` reports that `GOMEMLIMIT` binds; see [Check the cluster](../operations/maintain.mdx#check-the-cluster).
 
 ## A node that joins
 

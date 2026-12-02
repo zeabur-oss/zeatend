@@ -126,10 +126,12 @@ const EVICTION_HARD_MIB: u64 = 200;
 /// it.
 const EVICTION_SOFT_MIB: u64 = 400;
 
-/// The memory of containerd and its shims in the `k3s` unit, as measured with 60 pods.
-pub const K3S_CONTAINERD_MIB: u64 = 0;
-/// The budget of the `large` preset, as measured.
-const K3S_LARGE_MIB: u64 = 0;
+/// The memory in the `k3s` unit other than `k3s server`: containerd, a shim of about 5 MiB per
+/// pod and the kernel's memory, as measured with 110 pods, the kubelet's default most.
+pub const K3S_CONTAINERD_MIB: u64 = 768;
+/// The budget of the `large` preset. Its `GOMEMLIMIT`, 2073 MiB, fits a live heap of about
+/// 900 MiB, as measured on a control plane with 150 CRDs and 800 watches.
+const K3S_LARGE_MIB: u64 = 3072;
 
 /// K3s on a host with more than 4 GiB: `k3s server` and containerd at idle, 1530 MiB, and the same
 /// figure for `GOMEMLIMIT`, so the reserve and the process agree.
@@ -230,6 +232,16 @@ impl HostTuning {
     }
 }
 
+/// A metric value as a whole number; 0 for a negative one.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the casts saturate, and these metrics are sizes and counts far below 2^64"
+)]
+const fn whole(value: f64) -> u64 {
+    value as u64
+}
+
 /// The garbage collector of `k3s server`, from the `/metrics` of its API server. Every size is in
 /// MiB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -241,7 +253,8 @@ pub struct GoMemory {
     pub goal_mib: u64,
     /// `go_gc_gomemlimit_bytes`.
     pub limit_mib: u64,
-    /// The runtime's memory other than the heap: stacks, metadata and the like.
+    /// The memory the runtime holds besides heap objects: free and unused heap spans, stacks,
+    /// metadata and the like. `GOMEMLIMIT` counts it too.
     pub other_mib: u64,
     /// `go_gc_limiter_last_enabled_gc_cycle`: the last collection in which the GC CPU limiter
     /// turned on; 0 when it never did since the process started.
@@ -258,22 +271,15 @@ impl GoMemory {
                 (key == name).then(|| value.trim().parse().ok())?
             })
         };
-        let mib = |name: &str| value(name).map(|bytes| (bytes / f64::from(1 << 20)) as u64);
-        let heap = [
-            "go_memory_classes_heap_objects_bytes",
-            "go_memory_classes_heap_unused_bytes",
-            "go_memory_classes_heap_free_bytes",
-            "go_memory_classes_heap_released_bytes",
-        ]
-        .into_iter()
-        .map(mib)
-        .sum::<Option<u64>>()?;
+        let mib = |name: &str| value(name).map(|bytes| whole(bytes / f64::from(1 << 20)));
         Some(Self {
             live_mib: mib("go_gc_heap_live_bytes")?,
             goal_mib: mib("go_gc_heap_goal_bytes")?,
             limit_mib: mib("go_gc_gomemlimit_bytes")?,
-            other_mib: mib("go_memory_classes_total_bytes")?.saturating_sub(heap),
-            limiter_cycle: value("go_gc_limiter_last_enabled_gc_cycle")? as u64,
+            other_mib: mib("go_memory_classes_total_bytes")?
+                .saturating_sub(mib("go_memory_classes_heap_released_bytes")?)
+                .saturating_sub(mib("go_memory_classes_heap_objects_bytes")?),
+            limiter_cycle: whole(value("go_gc_limiter_last_enabled_gc_cycle")?),
         })
     }
 
@@ -284,10 +290,11 @@ impl GoMemory {
         self.goal_mib < 2 * self.live_mib || self.limiter_cycle > 0
     }
 
-    /// The `GOMEMLIMIT` that leaves the heap room to double, with the runtime's other memory.
+    /// The `GOMEMLIMIT` that leaves the heap room to double, with the runtime's other memory, and
+    /// is above the limit that binds now.
     #[must_use]
-    pub const fn needed_mib(&self) -> u64 {
-        2 * self.live_mib + self.other_mib
+    pub fn needed_mib(&self) -> u64 {
+        (2 * self.live_mib + self.other_mib).max(self.limit_mib + 1)
     }
 }
 
@@ -355,5 +362,109 @@ mod tests {
                 Some("Environment=GOMEMLIMIT=500MiB\n")
             );
         }
+    }
+
+    #[test]
+    fn large_and_custom_make_kube_reserved_the_units_memory_high() {
+        for preset in [
+            MemoryPreset::Large,
+            MemoryPreset::Custom {
+                kube_reserved_mib: 4051,
+                gomemlimit_mib: 2954,
+            },
+        ] {
+            let tuning = HostTuning::new(Distribution::K3s, preset);
+            let kube = tuning.kubelet.unwrap().kube;
+            assert_eq!(tuning.memory_high_mib, Some(kube), "{preset:?}");
+            let limit = tuning.gomemlimit_mib.unwrap();
+            assert!(limit * 10 / 9 + K3S_CONTAINERD_MIB <= kube, "{preset:?}");
+        }
+        assert_eq!(
+            HostTuning::new(
+                Distribution::K3s,
+                MemoryPreset::Custom {
+                    kube_reserved_mib: 4051,
+                    gomemlimit_mib: 2954,
+                },
+            )
+            .service_lines(),
+            "Environment=GOMEMLIMIT=2954MiB\nMemoryHigh=4051M\n"
+        );
+        for preset in [MemoryPreset::Small, MemoryPreset::Medium] {
+            let tuning = HostTuning::new(Distribution::K3s, preset);
+            assert_eq!(tuning.memory_high_mib, None, "{preset:?}");
+            assert!(!tuning.service_lines().contains("MemoryHigh"), "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn a_custom_gomemlimit_above_its_budget_is_refused() {
+        let custom = |kube_reserved_mib, gomemlimit_mib| MemoryPreset::Custom {
+            kube_reserved_mib,
+            gomemlimit_mib,
+        };
+        assert!(custom(3072, 2560).check().is_ok());
+        assert!(custom(3072, 3072).check().is_ok());
+        assert!(custom(2048, 2560).check().is_err());
+    }
+
+    #[test]
+    fn the_fitting_preset_is_the_smallest_whose_limit_holds_the_need() {
+        let limit = |preset| {
+            HostTuning::new(Distribution::K3s, preset)
+                .gomemlimit_mib
+                .unwrap()
+        };
+        let small = limit(MemoryPreset::Small);
+        let medium = limit(MemoryPreset::Medium);
+        let large = limit(MemoryPreset::Large);
+        assert_eq!(MemoryPreset::fitting(small), MemoryPreset::Small);
+        assert_eq!(MemoryPreset::fitting(small + 1), MemoryPreset::Medium);
+        assert_eq!(MemoryPreset::fitting(medium + 1), MemoryPreset::Large);
+        assert_eq!(MemoryPreset::fitting(large), MemoryPreset::Large);
+        let custom = MemoryPreset::fitting(large + 1000);
+        assert!(custom.check().is_ok());
+        let tuning = HostTuning::new(Distribution::K3s, custom);
+        assert_eq!(tuning.gomemlimit_mib, Some(large + 1000));
+        assert!((large + 1000) * 10 / 9 + K3S_CONTAINERD_MIB <= tuning.kubelet.unwrap().kube);
+    }
+
+    /// Metrics of `k3s server` v1.37.2 with 339 CRDs, 800 watches and `GOMEMLIMIT=1530MiB`.
+    const BINDING_METRICS: &str = "\
+# HELP go_gc_heap_live_bytes Heap memory occupied by live objects that were marked by the previous GC.
+# TYPE go_gc_heap_live_bytes gauge
+go_gc_heap_live_bytes 1.438646272e+09
+go_gc_heap_goal_bytes 1.438646272e+09
+go_gc_gomemlimit_bytes 1.604321280e+09
+go_gc_limiter_last_enabled_gc_cycle 1215
+go_memory_classes_heap_free_bytes 1.2e+07
+go_memory_classes_heap_objects_bytes 1.5e+09
+go_memory_classes_heap_released_bytes 2.0e+07
+go_memory_classes_heap_unused_bytes 9.0e+07
+go_memory_classes_total_bytes 1.844e+09
+";
+
+    #[test]
+    fn a_limit_below_twice_the_live_heap_binds() {
+        let memory = GoMemory::parse(BINDING_METRICS).unwrap();
+        assert_eq!(
+            (memory.live_mib, memory.goal_mib, memory.limit_mib),
+            (1372, 1372, 1530)
+        );
+        assert!(memory.binds());
+        let roomy = GoMemory {
+            goal_mib: 2 * memory.live_mib + 50,
+            limiter_cycle: 0,
+            ..memory
+        };
+        assert!(!roomy.binds());
+        assert!(
+            GoMemory {
+                limiter_cycle: 7,
+                ..roomy
+            }
+            .binds()
+        );
+        assert_eq!(GoMemory::parse("go_goroutines 10\n"), None);
     }
 }

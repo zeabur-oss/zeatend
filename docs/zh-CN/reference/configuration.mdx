@@ -42,6 +42,7 @@ apiServer:
 | `host.nodeName` | 主机名 | 节点在 Kubernetes 中的名称。 |
 | `host.requireEncryptedDisk` | `false` | 集群数据不在加密磁盘上时，停止安装。 |
 | `storage.longhorn` | `false` | 为 Longhorn 准备节点，详见 [Longhorn](#longhorn)。仅限 K3s 和 RKE2。 |
+| `memory.preset` | 按主机内存决定 | `small`、`medium`、`large` 或 `custom`，决定留给 K3s 的内存，详见[内存预设](#内存预设)。仅限 K3s。 |
 | `telemetry` | `true` | 设为 `false` 会关闭[体验计划](telemetry.mdx)。 |
 
 ### 节点名称
@@ -64,6 +65,28 @@ Zeabur Catalog 会在多节点集群上安装 Longhorn。Longhorn 通过 iSCSI �
 - 如果 multipathd 正在运行，就写入 `/etc/multipath/conf.d/zeatend-longhorn.conf`，让 multipathd 避开 Longhorn 的磁盘；这个文件有变更时才重启 multipathd。
 
 `plan` 只列出节点缺少的项目，所以紧接着再运行一次 `apply` 不会有任何变更。`zeatend doctor` 会报告节点缺少什么。`zeatend node add` 会在每个新节点的配置中开启它，也会提醒你在运行它的服务器上开启。Zeatend 本身不安装 Longhorn。`uninstall` 会删除这两个文件，但保留软件包。
+
+### 内存预设
+
+预设会在 K3s 服务器节点上设置三个值：`kube-reserved` 是 kubelet 为 K3s 和 containerd 预留、不分配给 Pod 的内存；`GOMEMLIMIT` 是 `k3s server` 开始更频繁回收内存的阈值；`large` 和 `custom` 还会在 `k3s` 服务上设置 `MemoryHigh`。
+
+| 预设 | `kube-reserved` | `GOMEMLIMIT` | `MemoryHigh` | 适用场景 |
+| --- | --- | --- | --- | --- |
+| `small` | 100 MiB | 600 MiB | 无 | 内存不超过 4 GiB 的主机默认使用。 |
+| `medium` | 1530 MiB | 1530 MiB | 无 | 内存超过 4 GiB 的主机默认使用。 |
+| `large` | 3072 MiB | 2073 MiB | 3072 MiB | 运行大量 operator 或 CRD 的控制平面。 |
+| `custom` | `kubeReservedMib` | `gomemlimitMib` | `kubeReservedMib` | 填入 `zeatend doctor` 建议的值。 |
+
+```yaml
+memory:
+  preset: custom
+  kubeReservedMib: 4051
+  gomemlimitMib: 2954
+```
+
+使用 `large` 或 `custom` 时，`kube-reserved` 就是 K3s 实际可用的额度：K3s 和 containerd 用超后，内核会减慢它们并回收内存。Pod 不在 `k3s` 服务中，因此不受这个额度限制。`GOMEMLIMIT` 是额度减去 768 MiB 后的 90%。这 768 MiB 留给 containerd、它的 shim 和内核，是在 110 个 Pod 下测得的值。`custom` 的 `gomemlimitMib` 不能大于 `kubeReservedMib`。
+
+预设越大，Pod 可用的内存越少。如果预设让 Pod 没有内存可用，`plan` 会停止。更改预设会重启 K3s，Kubernetes API 会短暂停止响应。等 `zeatend doctor` 报告 `GOMEMLIMIT` 过紧时再更换，详见[检查集群](../operations/maintain.mdx#检查集群)。
 
 ## 加入集群的节点
 

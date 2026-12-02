@@ -363,7 +363,10 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
         )?;
     }
 
-    let tuning = HostTuning::new(distribution.into(), MemoryPreset::of(facts.facts.memory_mib));
+    let tuning = HostTuning::new(
+        distribution.into(),
+        MemoryPreset::of(facts.facts.memory_mib),
+    );
     let (mut host_files, unit) = match join.role {
         Role::Worker => (
             distribution.agent_files(&tuning)?,

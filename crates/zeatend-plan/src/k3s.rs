@@ -41,8 +41,8 @@ pub const AUDIT_LOG_DIR: &str = "/var/lib/rancher/k3s/server/logs";
 pub const MANIFESTS_DIR: &str = "/var/lib/rancher/k3s/server/manifests";
 /// The main configuration file of a server or a worker.
 pub const CONFIG_FILE: &str = "/etc/rancher/k3s/config.yaml";
-/// The drop-in that sets `GOMEMLIMIT` and `MemoryHigh` for `k3s server`. `install.sh` writes the unit and its
-/// environment file again on every install, so the limit is in a drop-in of its own.
+/// The drop-in that sets `GOMEMLIMIT` and `MemoryHigh` for `k3s server`. `install.sh` writes the
+/// unit and its environment file again on every install, so the limit is in a drop-in of its own.
 pub const MEMORY_DROP_IN: &str = "/etc/systemd/system/k3s.service.d/zeatend-memory.conf";
 /// The audit policy of a server.
 const AUDIT_POLICY_FILE: &str = "/etc/rancher/k3s/audit-policy.yaml";

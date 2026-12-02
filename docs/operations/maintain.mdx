@@ -22,9 +22,20 @@ sudo zeatend doctor
 | install record | Zeatend wrote the install record, and the record isn't from a newer Zeatend. |
 | nodes | Every node is `Ready`. A worker checks its own node only. |
 | kubelet reserves | The kubelet keeps enough memory from pods for the system. |
+| GOMEMLIMIT | On a K3s server, `GOMEMLIMIT` leaves the heap of `k3s server` room to grow to twice its live objects. |
 | Secrets encryption | On a K3s or RKE2 server, the API server stores Secrets encrypted. |
 
 Each line that isn't `ok` names what to do. `doctor` exits as monitoring plugins do: 0 when all is well, 1 for a warning, 2 for a failure and 3 when the checks can't run. Run it from a monitoring system or a systemd timer to hear about a problem early.
+
+### When GOMEMLIMIT binds
+
+The heap of `k3s server` grows with the cluster's objects, CRDs and watches, not with the host's memory. `doctor` reads the server's `/metrics` and warns when the heap goal is less than twice the live heap, or when the Go garbage collector's CPU limiter turned on since K3s started. Then the server spends much of its CPU on garbage collection.
+
+```text
+warn GOMEMLIMIT         GOMEMLIMIT binds: the live heap of k3s server is 1372 MiB, its heap goal 1372 MiB and the limit 1530 MiB, …
+```
+
+The warning names the smallest [memory preset](../reference/configuration.mdx#memory-preset) that leaves room for twice the live heap and the runtime's other memory. Above `large`, it names `custom` values. Add that line to `/etc/zeatend/config.yaml` and run `sudo zeatend apply`. Zeatend never changes the preset by itself: the heap changes when workloads change, and a restart of K3s stops the API for a short time.
 
 ## Upgrade
 
