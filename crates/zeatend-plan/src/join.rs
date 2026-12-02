@@ -13,7 +13,7 @@ use crate::config::{JoinConfig, Role};
 use crate::finding::{Check, Finding};
 use crate::plan::{ClusterPlan, Facts, cluster_plan};
 use crate::precondition::Preconditions;
-use crate::tuning::{HostTuning, MemoryTier};
+use crate::tuning::{HostTuning, MemoryPreset};
 use crate::upgrade::{self, Kubernetes};
 use crate::{PlanError, node_name, ports};
 
@@ -363,7 +363,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
         )?;
     }
 
-    let tuning = HostTuning::new(distribution.into(), MemoryTier::of(facts.facts.memory_mib));
+    let tuning = HostTuning::new(distribution.into(), MemoryPreset::of(facts.facts.memory_mib));
     let (mut host_files, unit) = match join.role {
         Role::Worker => (
             distribution.agent_files(&tuning)?,

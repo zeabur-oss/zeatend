@@ -15,6 +15,7 @@ use crate::cluster::Distribution;
 use crate::longhorn::Storage;
 use crate::registry::{self, Proxy, RegistryHost};
 use crate::token::JoinToken;
+use crate::tuning::MemoryPreset;
 
 /// The configuration of the first node of a cluster.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,6 +56,9 @@ pub struct Config {
     /// Host settings.
     #[serde(default)]
     pub host: Host,
+    /// The memory preset of a K3s server. Absent: the host's size picks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemoryPreset>,
     /// `false` turns off the experience program (docs/reference/telemetry.mdx).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telemetry: Option<bool>,
@@ -398,6 +402,15 @@ impl JoinConfig {
             ));
         }
         check_disable(self.distribution, &self.disable)?;
+        if let Some(memory) = self.memory {
+            if self.distribution != Distribution::K3s {
+                return Err(PlanError::Config(format!(
+                    "memory: only K3s takes a memory preset; remove it for {}",
+                    self.distribution.title()
+                )));
+            }
+            memory.check()?;
+        }
         self.api_server.check()?;
         self.network.check(self.distribution)?;
         registry::check(

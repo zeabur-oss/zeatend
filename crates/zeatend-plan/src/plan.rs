@@ -15,7 +15,7 @@ use crate::pins::{self, K3S, K3s, KUBECTL, KUBESOLO, RKE2};
 use crate::precondition::Preconditions;
 use crate::record::{Changes, Record};
 use crate::registry::{self, Password, Proxy};
-use crate::tuning::{HostTuning, MemoryTier};
+use crate::tuning::{HostTuning, MemoryPreset};
 use crate::upgrade::{self, Kubernetes};
 use crate::{PlanError, kubesolo, node_name};
 
@@ -134,9 +134,9 @@ pub struct Plan {
     pub node_name: String,
     /// The release and its downloads.
     pub release: Release,
-    /// The host's memory class.
-    pub memory_tier: MemoryTier,
-    /// What the host's memory class sets.
+    /// The memory preset: the configuration's, else the one of the host's size.
+    pub memory: MemoryPreset,
+    /// What the memory preset sets.
     pub tuning: HostTuning,
     /// Files written before the distribution starts.
     #[serde(skip)]
@@ -273,8 +273,20 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     let mut findings: Vec<Finding> = node_name::localhost_note(&node_name, facts)
         .into_iter()
         .collect();
-    let memory_tier = MemoryTier::of(facts.memory_mib);
-    let tuning = HostTuning::new(config.distribution, memory_tier);
+    let memory = config
+        .memory
+        .unwrap_or_else(|| MemoryPreset::of(facts.memory_mib));
+    let tuning = HostTuning::new(config.distribution, memory);
+    if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet)
+        && kept.system + kept.kube + kept.eviction_hard >= facts.memory_mib
+    {
+        return Err(PlanError::Config(format!(
+            "memory: the preset keeps {} MiB from pods and this host has {} MiB, so no pod would \
+             fit; choose a smaller one",
+            kept.system + kept.kube + kept.eviction_hard,
+            facts.memory_mib
+        )));
+    }
     let mut canal_iface = None;
     let (release, mut host_files) = if let Some(rancher) = config.distribution.rancher() {
         memory(rancher, facts, &mut findings)?;
@@ -357,7 +369,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
         distribution: config.distribution,
         node_name,
         release,
-        memory_tier,
+        memory,
         tuning,
         host_file_paths: host_files.iter().map(|f| f.path.clone()).collect(),
         removed_files: registry::removed(&facts.registry_files, &host_files),
@@ -723,7 +735,7 @@ mod tests {
         assert_eq!(cluster.distribution, Rancher::K3s);
         assert_eq!(cluster.version, K3S.version);
         assert!(cluster.install_script.is_some());
-        assert_eq!(plan.memory_tier, MemoryTier::Standard);
+        assert_eq!(plan.memory, MemoryPreset::Medium);
         assert_eq!(
             plan.host_file_paths,
             [
@@ -911,7 +923,7 @@ mod tests {
             ..facts()
         };
         let plan = plan(&config("{}"), &two_gib).unwrap();
-        assert_eq!(plan.memory_tier, MemoryTier::Small);
+        assert_eq!(plan.memory, MemoryPreset::Small);
         assert_eq!(plan.tuning.gomemlimit_mib, Some(600));
         assert!(plan.findings.is_empty(), "{:?}", plan.findings);
         assert!(

@@ -280,6 +280,7 @@ const fn topic(topic: Topic) -> &'static str {
         Topic::Nodes => "节点",
         Topic::KubeletReserves => "kubelet 预留资源",
         Topic::SecretsEncryption => "Secret 加密",
+        Topic::Gomemlimit => "GOMEMLIMIT",
         Topic::Storage => "存储",
         Topic::Downloads => "下载",
         Topic::Mirrors => "镜像源",
@@ -501,6 +502,27 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::ReservesUnknown { name } => {
             format!("节点 {name} 没有报告内存容量或可分配的内存")
+        }
+        Finding::GomemlimitOk { memory } => format!(
+            "k3s server 的 heap 目标是 {} MiB，至少是存活 heap {} MiB 的两倍，GOMEMLIMIT 为 {} MiB",
+            memory.goal_mib, memory.live_mib, memory.limit_mib
+        ),
+        Finding::GomemlimitBinding { memory, suggested } => format!(
+            "GOMEMLIMIT 压住了 heap：k3s server 的存活 heap 是 {} MiB，heap 目标 {} MiB，上限 {} \
+             MiB{}，所以垃圾回收运行得更频繁。请在配置文件中加上 `{}`，再执行 `sudo zeatend \
+             apply`，K3s 会重新启动",
+            memory.live_mib,
+            memory.goal_mib,
+            memory.limit_mib,
+            if memory.limiter_cycle > 0 {
+                format!("，GC CPU 限制器也在第 {} 次回收时开启过", memory.limiter_cycle)
+            } else {
+                String::new()
+            },
+            super::en::preset_yaml(*suggested)
+        ),
+        Finding::GomemlimitUnknown { reason } => {
+            format!("无法读取 k3s server 的指标：{reason}")
         }
         Finding::SecretsEncrypted { provider } => {
             format!("API 服务器以加密形式存储 Secret（{provider}）")

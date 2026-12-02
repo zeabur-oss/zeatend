@@ -137,10 +137,10 @@ pub const ETCD_USER: (&str, &[&str]) = (
 mod tests {
     use super::*;
     use crate::cluster::Distribution;
-    use crate::tuning::MemoryTier;
+    use crate::tuning::MemoryPreset;
 
     fn tuning() -> HostTuning {
-        HostTuning::new(Distribution::Rke2, MemoryTier::Standard)
+        HostTuning::new(Distribution::Rke2, MemoryPreset::Medium)
     }
 
     fn options(tls_san: Vec<String>) -> Options {

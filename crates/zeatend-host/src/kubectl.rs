@@ -85,12 +85,21 @@ impl Kubectl {
     ///
     /// When the request fails or the answer is not a `T`.
     pub async fn raw<T: DeserializeOwned>(&self, path: &str) -> Result<T, HostError> {
-        let raw = format!("--raw={path}");
-        let out = self.run(&["get", &raw, READ_TIMEOUT], None).await?;
+        let out = self.raw_text(path).await?;
         serde_json::from_str(&out).map_err(|e| HostError::Parse {
             what: format!("kubectl get --raw {path}"),
             reason: e.to_string(),
         })
+    }
+
+    /// Gets an API path as text, such as `/metrics`.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn raw_text(&self, path: &str) -> Result<String, HostError> {
+        let raw = format!("--raw={path}");
+        self.run(&["get", &raw, READ_TIMEOUT], None).await
     }
 
     /// `kubectl wait` with the given arguments.

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::authentication::ApiServer;
 use crate::config::{Component, Role};
 use crate::pins::{K3S, KUBESOLO, RKE2};
-use crate::tuning::{HostTuning, MemoryTier};
+use crate::tuning::{HostTuning, MemoryPreset};
 use crate::uninstall::{Remove, parent};
 use crate::{PlanError, ports};
 
@@ -423,7 +423,7 @@ const RKE2_STATIC_PODS_REQUEST_MIB: u64 =
 /// rke2-coredns and its autoscaler.
 const RKE2_COREDNS_REQUEST_MIB: u64 = 144;
 /// The least memory K3s needs: a 2 GiB host, less what the kernel and firmware keep, with the
-/// reserves of [`MemoryTier::Small`]. Below it, only `KubeSolo` fits.
+/// reserves of [`MemoryPreset::Small`]. Below it, only `KubeSolo` fits.
 const K3S_MIN_MEMORY_MIB: u64 = 1900;
 
 impl Rancher {
@@ -518,7 +518,7 @@ impl Rancher {
             Self::K3s => K3S_MIN_MEMORY_MIB,
             Self::Rke2 => {
                 let own_pods = RKE2_STATIC_PODS_REQUEST_MIB + RKE2_COREDNS_REQUEST_MIB;
-                match HostTuning::new(Distribution::Rke2, MemoryTier::Small).kubelet {
+                match HostTuning::new(Distribution::Rke2, MemoryPreset::Small).kubelet {
                     Some(r) => (own_pods + r.system + r.kube + r.eviction_hard).div_ceil(100) * 100,
                     None => own_pods,
                 }
@@ -1444,7 +1444,7 @@ mod tests {
     #[test]
     fn servers_and_workers_stop_their_pods_when_the_host_shuts_down() {
         for rancher in Rancher::ALL {
-            let tuning = HostTuning::new(rancher.into(), MemoryTier::Standard);
+            let tuning = HostTuning::new(rancher.into(), MemoryPreset::Medium);
             let options = Options {
                 tls_san: Vec::new(),
                 tuning,
@@ -1475,7 +1475,7 @@ mod tests {
     #[test]
     fn a_server_gets_the_servicelb_policy_as_a_manifest() {
         for rancher in Rancher::ALL {
-            let tuning = HostTuning::new(rancher.into(), MemoryTier::Standard);
+            let tuning = HostTuning::new(rancher.into(), MemoryPreset::Medium);
             let options = Options {
                 tls_san: Vec::new(),
                 tuning,
@@ -1515,7 +1515,7 @@ mod tests {
     fn the_minimum_holds_the_reserves_of_a_host_that_has_it() {
         for distribution in Rancher::ALL {
             let min = distribution.min_memory_mib();
-            let reserves = HostTuning::new(distribution.into(), MemoryTier::of(min))
+            let reserves = HostTuning::new(distribution.into(), MemoryPreset::of(min))
                 .kubelet
                 .unwrap();
             let kept = reserves.system + reserves.kube + reserves.eviction_hard;
@@ -1529,9 +1529,9 @@ mod tests {
     fn the_memory_threshold_keeps_the_disk_thresholds_k3s_sets() {
         for distribution in Rancher::ALL {
             for (tier, server) in [
-                (MemoryTier::Small, true),
-                (MemoryTier::Standard, true),
-                (MemoryTier::Standard, false),
+                (MemoryPreset::Small, true),
+                (MemoryPreset::Medium, true),
+                (MemoryPreset::Medium, false),
             ] {
                 let args =
                     Rancher::kubelet_args(&HostTuning::new(distribution.into(), tier), server);
@@ -1874,7 +1874,7 @@ mod tests {
             let config = |api_server: ApiServer| {
                 let options = Options {
                     tls_san: Vec::new(),
-                    tuning: HostTuning::new(rancher.into(), MemoryTier::Standard),
+                    tuning: HostTuning::new(rancher.into(), MemoryPreset::Medium),
                     own_network: false,
                     disable: Vec::new(),
                     api_server,

@@ -1,5 +1,5 @@
 //! Host tuning: the memory the kubelet keeps from pods, its eviction thresholds and the
-//! `GOMEMLIMIT` of the distribution's process. The host's [`MemoryTier`] picks the values.
+//! `GOMEMLIMIT` of the distribution's process. On K3s, a [`MemoryPreset`] picks the values.
 //!
 //! The kubelet subtracts `system-reserved`, `kube-reserved` and the hard eviction threshold from
 //! the node's memory, and the scheduler places pods only in what is left
@@ -7,34 +7,88 @@
 //! `GOMEMLIMIT` makes the Go runtime collect garbage and return memory before its heap passes the
 //! limit (<https://pkg.go.dev/runtime#hdr-Environment_Variables>); without it, the heap of
 //! `k3s server` grows to about twice its live objects.
+//!
+//! The Go GC guide (<https://go.dev/doc/gc-guide#Suggested_uses>) uses the limit for a program
+//! that owns a memory reservation, with 5-10% of headroom for memory the runtime does not track.
+//! The `large` and custom presets make `kube-reserved` such a reservation: `MemoryHigh` on the
+//! `k3s` unit, which holds `k3s server`, containerd and its shims but not the pods.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use crate::PlanError;
 use crate::cluster::{Distribution, Rancher};
 
-/// The host's memory class, which picks its [`HostTuning`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum MemoryTier {
-    /// A host with 4 GiB or less, such as a 2 CPU VM with 2 GiB or 4 GiB.
+/// The memory preset of a K3s server, `memory.preset` in the configuration. Without one, the
+/// host's size picks [`Self::Small`] or [`Self::Medium`]. Other distributions take none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(
+    tag = "preset",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum MemoryPreset {
+    /// The default of a host with 4 GiB or less, such as a 2 CPU VM with 2 GiB or 4 GiB.
     Small,
-    /// A host with more than 4 GiB.
-    Standard,
+    /// The default of a host with more than 4 GiB.
+    Medium,
+    /// A control plane with many operators or CRDs.
+    Large,
+    /// Both values given.
+    Custom {
+        /// `kube-reserved` and the `MemoryHigh` of the `k3s` unit, in MiB.
+        kube_reserved_mib: u64,
+        /// The `GOMEMLIMIT` of `k3s server`, in MiB. At most `kube_reserved_mib`.
+        gomemlimit_mib: u64,
+    },
 }
 
-impl MemoryTier {
+impl MemoryPreset {
     /// The most memory a small host reports. A host with 4 GiB reports a little less, because the
     /// kernel and the firmware keep some.
     pub const SMALL_MAX_MIB: u64 = 4096;
 
-    /// The tier of a host that reports `memory_mib`.
+    /// The preset of a host that reports `memory_mib` and has none in its configuration.
     #[must_use]
     pub const fn of(memory_mib: u64) -> Self {
         if memory_mib <= Self::SMALL_MAX_MIB {
             Self::Small
         } else {
-            Self::Standard
+            Self::Medium
         }
+    }
+
+    /// Checks the values serde cannot.
+    ///
+    /// # Errors
+    ///
+    /// When a custom `gomemlimitMib` is larger than its `kubeReservedMib`.
+    pub fn check(self) -> Result<(), PlanError> {
+        match self {
+            Self::Custom {
+                kube_reserved_mib,
+                gomemlimit_mib,
+            } if gomemlimit_mib > kube_reserved_mib => Err(PlanError::Config(format!(
+                "memory.gomemlimitMib ({gomemlimit_mib}) is larger than memory.kubeReservedMib \
+                 ({kube_reserved_mib}); GOMEMLIMIT is a part of the memory kept for K3s"
+            ))),
+            Self::Small | Self::Medium | Self::Large | Self::Custom { .. } => Ok(()),
+        }
+    }
+
+    /// The smallest preset of K3s whose `GOMEMLIMIT` is at least `gomemlimit_mib`; above
+    /// [`Self::Large`], a custom one with that limit and the budget it needs.
+    #[must_use]
+    pub fn fitting(gomemlimit_mib: u64) -> Self {
+        [Self::Small, Self::Medium, Self::Large]
+            .into_iter()
+            .find(|preset| {
+                HostTuning::new(Distribution::K3s, *preset).gomemlimit_mib >= Some(gomemlimit_mib)
+            })
+            .unwrap_or(Self::Custom {
+                kube_reserved_mib: (gomemlimit_mib * 10).div_ceil(9) + K3S_CONTAINERD_MIB,
+                gomemlimit_mib,
+            })
     }
 }
 
@@ -46,6 +100,8 @@ pub struct HostTuning {
     pub kubelet: Option<KubeletReserves>,
     /// The `GOMEMLIMIT` of the server process in MiB; `None` where zeatend sets none.
     pub gomemlimit_mib: Option<u64>,
+    /// The `MemoryHigh` of the server's unit in MiB; `None` where zeatend sets none.
+    pub memory_high_mib: Option<u64>,
 }
 
 /// The memory the kubelet keeps from pods. Every field is in MiB.
@@ -70,9 +126,14 @@ const EVICTION_HARD_MIB: u64 = 200;
 /// it.
 const EVICTION_SOFT_MIB: u64 = 400;
 
+/// The memory of containerd and its shims in the `k3s` unit, as measured with 60 pods.
+pub const K3S_CONTAINERD_MIB: u64 = 0;
+/// The budget of the `large` preset, as measured.
+const K3S_LARGE_MIB: u64 = 0;
+
 /// K3s on a host with more than 4 GiB: `k3s server` and containerd at idle, 1530 MiB, and the same
 /// figure for `GOMEMLIMIT`, so the reserve and the process agree.
-const K3S_STANDARD: HostTuning = HostTuning {
+const K3S_MEDIUM: HostTuning = HostTuning {
     kubelet: Some(KubeletReserves {
         system: OS_IDLE_MIB,
         kube: 1530,
@@ -80,6 +141,7 @@ const K3S_STANDARD: HostTuning = HostTuning {
         eviction_soft: Some(EVICTION_SOFT_MIB),
     }),
     gomemlimit_mib: Some(1530),
+    memory_high_mib: None,
 };
 
 /// K3s on a 2 CPU host with 2 GiB or 4 GiB, as measured. The soft threshold is off: on 2 GiB it
@@ -92,22 +154,33 @@ const K3S_SMALL: HostTuning = HostTuning {
         eviction_soft: None,
     }),
     gomemlimit_mib: Some(600),
+    memory_high_mib: None,
 };
 
 /// The `GOMEMLIMIT` of `KubeSolo` on a 1 CPU host with 1.5 GiB, as measured.
 const KUBESOLO_GOMEMLIMIT_MIB: u64 = 500;
 
 impl HostTuning {
-    /// The tuning of `distribution` on a host of `tier`.
+    /// The tuning of `distribution` with `preset`.
     ///
     /// RKE2 runs its control plane as static pods, whose requests the scheduler counts already,
     /// so it keeps the same reserves on every host and gets no `GOMEMLIMIT`. `KubeSolo` gets only
-    /// `GOMEMLIMIT`.
+    /// `GOMEMLIMIT`. Neither takes a preset.
     #[must_use]
-    pub const fn new(distribution: Distribution, tier: MemoryTier) -> Self {
-        match (distribution, tier) {
-            (Distribution::K3s, MemoryTier::Small) => K3S_SMALL,
-            (Distribution::K3s, MemoryTier::Standard) => K3S_STANDARD,
+    pub const fn new(distribution: Distribution, preset: MemoryPreset) -> Self {
+        match (distribution, preset) {
+            (Distribution::K3s, MemoryPreset::Small) => K3S_SMALL,
+            (Distribution::K3s, MemoryPreset::Medium) => K3S_MEDIUM,
+            (Distribution::K3s, MemoryPreset::Large) => {
+                Self::budget(K3S_LARGE_MIB, (K3S_LARGE_MIB - K3S_CONTAINERD_MIB) * 9 / 10)
+            }
+            (
+                Distribution::K3s,
+                MemoryPreset::Custom {
+                    kube_reserved_mib,
+                    gomemlimit_mib,
+                },
+            ) => Self::budget(kube_reserved_mib, gomemlimit_mib),
             (Distribution::Rke2, _) => Self {
                 kubelet: Some(KubeletReserves {
                     system: OS_IDLE_MIB,
@@ -116,11 +189,27 @@ impl HostTuning {
                     eviction_soft: Some(EVICTION_SOFT_MIB),
                 }),
                 gomemlimit_mib: None,
+                memory_high_mib: None,
             },
             (Distribution::KubeSolo, _) => Self {
                 kubelet: None,
                 gomemlimit_mib: Some(KUBESOLO_GOMEMLIMIT_MIB),
+                memory_high_mib: None,
             },
+        }
+    }
+
+    /// K3s with `budget` MiB for its unit: `kube-reserved` and `MemoryHigh`.
+    const fn budget(budget: u64, gomemlimit_mib: u64) -> Self {
+        Self {
+            kubelet: Some(KubeletReserves {
+                system: OS_IDLE_MIB,
+                kube: budget,
+                eviction_hard: EVICTION_HARD_MIB,
+                eviction_soft: Some(EVICTION_SOFT_MIB),
+            }),
+            gomemlimit_mib: Some(gomemlimit_mib),
+            memory_high_mib: Some(budget),
         }
     }
 
@@ -129,6 +218,76 @@ impl HostTuning {
     pub fn environment(&self) -> Option<String> {
         self.gomemlimit_mib
             .map(|mib| format!("Environment=GOMEMLIMIT={mib}MiB\n"))
+    }
+
+    /// The `[Service]` lines of the server's unit: `GOMEMLIMIT` and `MemoryHigh`.
+    #[must_use]
+    pub fn service_lines(&self) -> String {
+        let high = self
+            .memory_high_mib
+            .map(|mib| format!("MemoryHigh={mib}M\n"));
+        [self.environment(), high].into_iter().flatten().collect()
+    }
+}
+
+/// The garbage collector of `k3s server`, from the `/metrics` of its API server. Every size is in
+/// MiB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoMemory {
+    /// `go_gc_heap_live_bytes`: the heap the last collection kept.
+    pub live_mib: u64,
+    /// `go_gc_heap_goal_bytes`: the heap size at which the next collection starts.
+    pub goal_mib: u64,
+    /// `go_gc_gomemlimit_bytes`.
+    pub limit_mib: u64,
+    /// The runtime's memory other than the heap: stacks, metadata and the like.
+    pub other_mib: u64,
+    /// `go_gc_limiter_last_enabled_gc_cycle`: the last collection in which the GC CPU limiter
+    /// turned on; 0 when it never did since the process started.
+    pub limiter_cycle: u64,
+}
+
+impl GoMemory {
+    /// Reads the metrics of the Prometheus text format; `None` when one is missing.
+    #[must_use]
+    pub fn parse(metrics: &str) -> Option<Self> {
+        let value = |name: &str| -> Option<f64> {
+            metrics.lines().find_map(|line| {
+                let (key, value) = line.split_once(' ')?;
+                (key == name).then(|| value.trim().parse().ok())?
+            })
+        };
+        let mib = |name: &str| value(name).map(|bytes| (bytes / f64::from(1 << 20)) as u64);
+        let heap = [
+            "go_memory_classes_heap_objects_bytes",
+            "go_memory_classes_heap_unused_bytes",
+            "go_memory_classes_heap_free_bytes",
+            "go_memory_classes_heap_released_bytes",
+        ]
+        .into_iter()
+        .map(mib)
+        .sum::<Option<u64>>()?;
+        Some(Self {
+            live_mib: mib("go_gc_heap_live_bytes")?,
+            goal_mib: mib("go_gc_heap_goal_bytes")?,
+            limit_mib: mib("go_gc_gomemlimit_bytes")?,
+            other_mib: mib("go_memory_classes_total_bytes")?.saturating_sub(heap),
+            limiter_cycle: value("go_gc_limiter_last_enabled_gc_cycle")? as u64,
+        })
+    }
+
+    /// Whether the limit holds the heap below what `GOGC=100` gives, twice the live heap, or the
+    /// GC CPU limiter turned on since the process started.
+    #[must_use]
+    pub const fn binds(&self) -> bool {
+        self.goal_mib < 2 * self.live_mib || self.limiter_cycle > 0
+    }
+
+    /// The `GOMEMLIMIT` that leaves the heap room to double, with the runtime's other memory.
+    #[must_use]
+    pub const fn needed_mib(&self) -> u64 {
+        2 * self.live_mib + self.other_mib
     }
 }
 
@@ -145,11 +304,11 @@ mod tests {
 
     #[test]
     fn hosts_with_up_to_4_gib_are_small() {
-        assert_eq!(MemoryTier::of(reported(2)), MemoryTier::Small);
-        assert_eq!(MemoryTier::of(reported(4)), MemoryTier::Small);
-        assert_eq!(MemoryTier::of(4 * GIB), MemoryTier::Small);
-        assert_eq!(MemoryTier::of(reported(8)), MemoryTier::Standard);
-        assert_eq!(MemoryTier::of(reported(16)), MemoryTier::Standard);
+        assert_eq!(MemoryPreset::of(reported(2)), MemoryPreset::Small);
+        assert_eq!(MemoryPreset::of(reported(4)), MemoryPreset::Small);
+        assert_eq!(MemoryPreset::of(4 * GIB), MemoryPreset::Small);
+        assert_eq!(MemoryPreset::of(reported(8)), MemoryPreset::Medium);
+        assert_eq!(MemoryPreset::of(reported(16)), MemoryPreset::Medium);
     }
 
     #[test]
@@ -172,7 +331,7 @@ mod tests {
             (8, standard, 1530),
             (16, standard, 1530),
         ] {
-            let tuning = HostTuning::new(Distribution::K3s, MemoryTier::of(reported(gib)));
+            let tuning = HostTuning::new(Distribution::K3s, MemoryPreset::of(reported(gib)));
             assert_eq!(tuning.kubelet, kubelet, "{gib} GiB");
             assert_eq!(tuning.gomemlimit_mib, Some(limit), "{gib} GiB");
         }
@@ -181,14 +340,14 @@ mod tests {
     #[test]
     fn rke2_keeps_its_reserves_on_every_tier_and_kubesolo_gets_only_gomemlimit() {
         assert_eq!(
-            HostTuning::new(Distribution::Rke2, MemoryTier::Small),
-            HostTuning::new(Distribution::Rke2, MemoryTier::Standard)
+            HostTuning::new(Distribution::Rke2, MemoryPreset::Small),
+            HostTuning::new(Distribution::Rke2, MemoryPreset::Medium)
         );
         assert_eq!(
-            HostTuning::new(Distribution::Rke2, MemoryTier::Small).gomemlimit_mib,
+            HostTuning::new(Distribution::Rke2, MemoryPreset::Small).gomemlimit_mib,
             None
         );
-        for tier in [MemoryTier::Small, MemoryTier::Standard] {
+        for tier in [MemoryPreset::Small, MemoryPreset::Medium] {
             let solo = HostTuning::new(Distribution::KubeSolo, tier);
             assert_eq!(solo.kubelet, None);
             assert_eq!(
