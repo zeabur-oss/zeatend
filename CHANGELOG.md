@@ -2,6 +2,30 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.1.4 (2026-12-02)
+
+### Fixes
+
+#### Servers advertise the address of `network.interface`
+
+With `network.interface`, a server now also writes `advertise-address`, the interface's address in the family of the service network: IPv6 when `service-cidr` starts with an IPv6 range or the interface has no IPv4 address, else IPv4. Before, the API server advertised its public address, and pods that reached the `kubernetes` Service timed out when 6443 was closed on the public interface.
+
+#### Restart Canal when its interface changes
+
+Canal's pods read `network.interface` only when they start, and the RKE2 chart doesn't restart them when it changes. A first RKE2 server could keep flannel on the default route, and a changed or removed `network.interface` stayed on the old interface. `apply` on an RKE2 server now waits until Canal's `ConfigMap` has the interface, then restarts Canal on each node, one at a time, when its pods started with another one.
+
+#### Stop when iptables-save can't read the host's rules
+
+A new host check runs `iptables-save` and `ip6tables-save`. When either fails, as it does on rules Tailscale writes in its nftables mode, `plan` shows the error and `apply` stops: Calico and kube-proxy read the rules the same way and would not start. The private network page says to run Tailscale in its iptables mode on cluster nodes.
+
+#### Choose the K3s memory preset
+
+`memory.preset` in the configuration sets the memory kept for K3s: `small`, `medium`, `large` or `custom`. `large` and `custom` set `MemoryHigh` on the `k3s` service to `kube-reserved`, and `GOMEMLIMIT` to 90% of that budget less what containerd uses. Without a preset, a host gets the same values as before. `zeatend doctor` reads the server's Go GC metrics, warns when `GOMEMLIMIT` holds the heap below twice its live objects, and names the preset that fits.
+
+#### Check that localhost is ::1 on IPv6-only RKE2 nodes
+
+On an RKE2 node whose addresses are all IPv6, RKE2 runs etcd, the controller manager, the scheduler and kube-proxy on `::1`, and their health checks call `localhost`. Ubuntu's `/etc/hosts` maps `localhost` to `127.0.0.1` only, so the checks failed and the kubelet restarted these pods. The host checks now stop `apply` until `/etc/hosts` maps `localhost` to `::1`.
+
 ## 0.1.3 (2026-11-27)
 
 ### Features
