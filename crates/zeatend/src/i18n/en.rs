@@ -7,6 +7,7 @@ use zeatend_plan::longhorn::{MODULES_FILE, MULTIPATH_FILE, Need};
 use zeatend_plan::precondition::Stale;
 use zeatend_plan::record::ZEATEND_VERSION;
 use zeatend_plan::steps::Step;
+use zeatend_plan::tuning::MemoryPreset;
 
 use super::{Joined, Key, Messages, Ready, Screen, Screens, gib};
 
@@ -160,6 +161,22 @@ const SCREENS: Screens = Screens {
 
 const DONE: &str = "Done";
 
+/// The `memory` line of the configuration file that sets `preset`.
+pub(super) fn preset_yaml(preset: MemoryPreset) -> String {
+    match preset {
+        MemoryPreset::Small => "memory: {preset: small}".to_owned(),
+        MemoryPreset::Medium => "memory: {preset: medium}".to_owned(),
+        MemoryPreset::Large => "memory: {preset: large}".to_owned(),
+        MemoryPreset::Custom {
+            kube_reserved_mib,
+            gomemlimit_mib,
+        } => format!(
+            "memory: {{preset: custom, kubeReservedMib: {kube_reserved_mib}, gomemlimitMib: \
+             {gomemlimit_mib}}}"
+        ),
+    }
+}
+
 fn no_config_installer(config: &str, installer: &str) -> String {
     format!(
         "No configuration at {config}; using the distribution and host settings of {installer}, \
@@ -299,6 +316,7 @@ pub(super) const fn topic(topic: Topic) -> &'static str {
         Topic::Nodes => "nodes",
         Topic::KubeletReserves => "kubelet reserves",
         Topic::SecretsEncryption => "Secrets encryption",
+        Topic::Gomemlimit => "GOMEMLIMIT",
         Topic::Memory => "memory",
         Topic::Release => "release",
         Topic::Server => "server",
@@ -524,6 +542,32 @@ pub(crate) fn finding(finding: &Finding) -> String {
         }
         Finding::ReservesUnknown { name } => {
             format!("node {name} reports no memory capacity or allocatable memory")
+        }
+        Finding::GomemlimitOk { memory } => format!(
+            "the heap goal of k3s server is {} MiB, at least twice its live heap of {} MiB, \
+             under a GOMEMLIMIT of {} MiB",
+            memory.goal_mib, memory.live_mib, memory.limit_mib
+        ),
+        Finding::GomemlimitBinding { memory, suggested } => format!(
+            "GOMEMLIMIT binds: the live heap of k3s server is {} MiB, its heap goal {} MiB and \
+             the limit {} MiB{}, so it collects garbage more often. Set `{}` in the \
+             configuration file, in place of any `memory` there, and run `sudo zeatend apply`, \
+             which restarts K3s",
+            memory.live_mib,
+            memory.goal_mib,
+            memory.limit_mib,
+            if memory.limiter_cycle > 0 {
+                format!(
+                    ", and the GC CPU limiter turned on in GC cycle {}",
+                    memory.limiter_cycle
+                )
+            } else {
+                String::new()
+            },
+            preset_yaml(*suggested)
+        ),
+        Finding::GomemlimitUnknown { reason } => {
+            format!("the metrics of k3s server cannot be read: {reason}")
         }
         Finding::SecretsEncrypted { provider } => {
             format!("the API server stores Secrets encrypted ({provider})")

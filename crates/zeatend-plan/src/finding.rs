@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::cluster::{Distribution, PortUse, Rancher};
 use crate::longhorn::Need;
+use crate::tuning::{GoMemory, MemoryPreset};
 
 /// How a finding weighs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -55,6 +56,8 @@ pub enum Topic {
     KubeletReserves,
     /// The API server stores Secrets encrypted.
     SecretsEncryption,
+    /// The `GOMEMLIMIT` of `k3s server` leaves its heap room.
+    Gomemlimit,
     /// The host's memory against what the distribution needs.
     Memory,
     /// The release of K3s or RKE2.
@@ -419,6 +422,26 @@ pub enum Finding {
         /// The node.
         name: String,
     },
+    /// The `GOMEMLIMIT` of `k3s server` leaves its heap room to double.
+    #[serde(rename = "gomemlimit.ok")]
+    GomemlimitOk {
+        /// What the metrics show.
+        memory: GoMemory,
+    },
+    /// The `GOMEMLIMIT` of `k3s server` holds its heap down, so it collects garbage more often.
+    #[serde(rename = "gomemlimit.binding")]
+    GomemlimitBinding {
+        /// What the metrics show.
+        memory: GoMemory,
+        /// The smallest preset that fits.
+        suggested: MemoryPreset,
+    },
+    /// The metrics of `k3s server` cannot be read.
+    #[serde(rename = "gomemlimit.unknown")]
+    GomemlimitUnknown {
+        /// Why.
+        reason: String,
+    },
     /// The API server writes Secrets encrypted.
     #[serde(rename = "secrets.encrypted")]
     SecretsEncrypted {
@@ -561,6 +584,9 @@ impl Finding {
                 Topic::KubeletReserves
             }
             Self::SecretsEncrypted { .. } | Self::SecretsPlain { .. } => Topic::SecretsEncryption,
+            Self::GomemlimitOk { .. }
+            | Self::GomemlimitBinding { .. }
+            | Self::GomemlimitUnknown { .. } => Topic::Gomemlimit,
             Self::MemoryLow { .. } => Topic::Memory,
             Self::ReleaseUnpinned { .. } => Topic::Release,
             Self::ServerUnreachable { .. }
@@ -607,6 +633,7 @@ impl Finding {
             | Self::NodesReady { .. }
             | Self::ReservesSet { .. }
             | Self::SecretsEncrypted { .. }
+            | Self::GomemlimitOk { .. }
             | Self::LonghornReady
             | Self::DownloadsOk { .. }
             | Self::MirrorOk { .. }
@@ -627,6 +654,8 @@ impl Finding {
             | Self::RecordNewer { .. }
             | Self::ReservesLow { .. }
             | Self::ReservesUnknown { .. }
+            | Self::GomemlimitBinding { .. }
+            | Self::GomemlimitUnknown { .. }
             | Self::MemoryLow { .. }
             | Self::ReleaseUnpinned { .. }
             | Self::ServerFar { .. }

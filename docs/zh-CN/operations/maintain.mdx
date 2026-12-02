@@ -22,9 +22,20 @@ sudo zeatend doctor
 | 安装记录 | Zeatend 已写入安装记录，且记录并非来自更新版本的 Zeatend。 |
 | 节点 | 每个节点都处于 `Ready` 状态。工作节点只检查自身节点。 |
 | kubelet 预留资源 | kubelet 为系统预留足够的内存，不分配给副本。 |
+| GOMEMLIMIT | 在 K3s 服务器节点上，`GOMEMLIMIT` 让 `k3s server` 的 heap 有空间增长到存活对象的两倍。 |
 | 机密变量加密 | 在 K3s 或 RKE2 服务器节点上，API 服务器加密存储机密变量。 |
 
 每个不为 `ok` 的输出行都会说明需要做什么。`doctor` 使用监控插件的退出码：一切正常时为 0，有警告时为 1，检查失败时为 2，无法运行检查时为 3。可以从监控系统或 systemd 定时器运行，以便及早发现问题。
+
+### GOMEMLIMIT 限制 heap 增长时
+
+`k3s server` 的 heap 随集群中的对象、CRD 和 watch 增多而变大，与主机内存大小无关。`doctor` 会读取服务器的 `/metrics`，在 heap 目标不到存活 heap 的两倍，或 K3s 启动后 Go 垃圾回收的 CPU 限制器开启过时发出警告。这时服务器有大量 CPU 用在垃圾回收上。
+
+```text
+warn GOMEMLIMIT         GOMEMLIMIT 限制了 heap 的增长：k3s server 的存活 heap 是 1372 MiB，heap 目标大小为 1372 MiB，上限为 1530 MiB，…
+```
+
+警告会给出能容纳两倍存活 heap 和运行时其他内存的最小[内存预设](../reference/configuration.mdx#内存预设)；超出 `large` 时，会给出 `custom` 的值。在 `/etc/zeatend/config.yaml` 中设置警告建议的 `memory`，替换原有的 `memory` 配置，再运行 `sudo zeatend apply`。Zeatend 不会自行更换预设：heap 随工作负载变化，而重启 K3s 会让 API 短暂停止响应。
 
 ## 升级
 

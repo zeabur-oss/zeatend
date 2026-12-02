@@ -15,7 +15,7 @@ use crate::pins::{self, K3S, K3s, KUBECTL, KUBESOLO, RKE2};
 use crate::precondition::Preconditions;
 use crate::record::{Changes, Record};
 use crate::registry::{self, Password, Proxy};
-use crate::tuning::{HostTuning, MemoryTier};
+use crate::tuning::{HostTuning, MemoryPreset};
 use crate::upgrade::{self, Kubernetes};
 use crate::{PlanError, kubesolo, node_name};
 
@@ -134,9 +134,9 @@ pub struct Plan {
     pub node_name: String,
     /// The release and its downloads.
     pub release: Release,
-    /// The host's memory class.
-    pub memory_tier: MemoryTier,
-    /// What the host's memory class sets.
+    /// The memory preset: the configuration's, else the one of the host's size.
+    pub memory: MemoryPreset,
+    /// What the memory preset sets.
     pub tuning: HostTuning,
     /// Files written before the distribution starts.
     #[serde(skip)]
@@ -273,8 +273,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     let mut findings: Vec<Finding> = node_name::localhost_note(&node_name, facts)
         .into_iter()
         .collect();
-    let memory_tier = MemoryTier::of(facts.memory_mib);
-    let tuning = HostTuning::new(config.distribution, memory_tier);
+    let (preset, tuning) = tuning(config, facts.memory_mib)?;
     let mut canal_iface = None;
     let (release, mut host_files) = if let Some(rancher) = config.distribution.rancher() {
         memory(rancher, facts, &mut findings)?;
@@ -357,7 +356,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
         distribution: config.distribution,
         node_name,
         release,
-        memory_tier,
+        memory: preset,
         tuning,
         host_file_paths: host_files.iter().map(|f| f.path.clone()).collect(),
         removed_files: registry::removed(&facts.registry_files, &host_files),
@@ -368,6 +367,25 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
         findings: findings.into_iter().map(Check::from).collect(),
         preconditions: Preconditions::default(),
     })
+}
+
+/// The memory preset, the configuration's or else the one of the host's size, and its tuning.
+/// Stops a configured preset that leaves no memory for pods.
+fn tuning(config: &Config, memory_mib: u64) -> Result<(MemoryPreset, HostTuning), PlanError> {
+    let preset = config
+        .memory
+        .unwrap_or_else(|| MemoryPreset::of(memory_mib));
+    let tuning = HostTuning::new(config.distribution, preset);
+    if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet) {
+        let kept = kept.system + kept.kube + kept.eviction_hard;
+        if kept >= memory_mib {
+            return Err(PlanError::Config(format!(
+                "memory: the preset keeps {kept} MiB from pods and this host has {memory_mib} \
+                 MiB, so no pod would fit; choose a smaller one"
+            )));
+        }
+    }
+    Ok((preset, tuning))
 }
 
 /// Stops a first install of K3s or RKE2 on a host with too little memory. A cluster that runs
@@ -723,7 +741,7 @@ mod tests {
         assert_eq!(cluster.distribution, Rancher::K3s);
         assert_eq!(cluster.version, K3S.version);
         assert!(cluster.install_script.is_some());
-        assert_eq!(plan.memory_tier, MemoryTier::Standard);
+        assert_eq!(plan.memory, MemoryPreset::Medium);
         assert_eq!(
             plan.host_file_paths,
             [
@@ -911,12 +929,31 @@ mod tests {
             ..facts()
         };
         let plan = plan(&config("{}"), &two_gib).unwrap();
-        assert_eq!(plan.memory_tier, MemoryTier::Small);
+        assert_eq!(plan.memory, MemoryPreset::Small);
         assert_eq!(plan.tuning.gomemlimit_mib, Some(600));
         assert!(plan.findings.is_empty(), "{:?}", plan.findings);
         assert!(
             plan.host_file_paths
                 .contains(&crate::k3s::MEMORY_DROP_IN.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_configured_preset_wins_over_the_host_size_unless_no_pod_would_fit() {
+        let on = |memory_mib| Facts {
+            memory_mib,
+            ..facts()
+        };
+        let large = config("memory: {preset: large}");
+        let planned = plan(&large, &on(8192)).unwrap();
+        assert_eq!(planned.memory, MemoryPreset::Large);
+        assert_eq!(planned.tuning.memory_high_mib, Some(3072));
+        assert!(matches!(plan(&large, &on(3500)), Err(PlanError::Config(_))));
+        assert_eq!(
+            plan(&config("memory: {preset: small}"), &on(8192))
+                .unwrap()
+                .tuning,
+            plan(&config("{}"), &on(1950)).unwrap().tuning
         );
     }
 

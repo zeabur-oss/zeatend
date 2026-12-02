@@ -370,10 +370,10 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     use super::*;
-    use crate::tuning::MemoryTier;
+    use crate::tuning::MemoryPreset;
 
     fn tuning() -> HostTuning {
-        HostTuning::new(Distribution::KubeSolo, MemoryTier::Small)
+        HostTuning::new(Distribution::KubeSolo, MemoryPreset::Small)
     }
 
     #[test]

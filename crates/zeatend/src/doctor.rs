@@ -3,9 +3,9 @@
 //! warning, 2 for something critical and 3 when the checks cannot run.
 //!
 //! The host checks are those of `apply`. The cluster checks read the service, the API server,
-//! the install record, the nodes, the memory each kubelet keeps from pods and, on a K3s or RKE2
-//! server, the encryption of Secrets. A worker has no admin kubeconfig, so it reads its own node
-//! only, with the kubelet's credentials.
+//! the install record, the nodes, the memory each kubelet keeps from pods, on a K3s server the
+//! `GOMEMLIMIT` of `k3s server` and, on a K3s or RKE2 server, the encryption of Secrets. A worker
+//! has no admin kubeconfig, so it reads its own node only, with the kubelet's credentials.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -27,7 +27,7 @@ use zeatend_plan::longhorn::HostState;
 use zeatend_plan::plan;
 use zeatend_plan::record::{RECORD_FILE, Record, Writer, check_zeatend_version};
 use zeatend_plan::registry::{self, Proxy, RegistryHost};
-use zeatend_plan::tuning::OS_IDLE_MIB;
+use zeatend_plan::tuning::{GoMemory, MemoryPreset, OS_IDLE_MIB};
 use zeatend_plan::uninstall::{self, Node};
 
 use crate::{InstallError, i18n, join, load, output};
@@ -245,6 +245,14 @@ async fn cluster(node: Node) -> Vec<Finding> {
             reason: error.to_string(),
         }),
     }
+    if (node.distribution, node.role) == (Distribution::K3s, Role::Server) {
+        found.push(match kubectl.raw_text("/metrics").await {
+            Ok(metrics) => gomemlimit(&metrics),
+            Err(error) => Finding::GomemlimitUnknown {
+                reason: error.to_string(),
+            },
+        });
+    }
     if let (Some(rancher), Role::Server) = (node.distribution.rancher(), node.role) {
         let path = format!("{}/server/cred/encryption-config.json", layout.data_dir);
         let config = fs::read_to_string(path).ok();
@@ -350,6 +358,20 @@ fn reserves(nodes: &[v1::Node], distribution: Distribution) -> Vec<Finding> {
         });
     }
     found
+}
+
+/// Whether the `GOMEMLIMIT` of `k3s server` leaves its heap room, from the API server's metrics.
+fn gomemlimit(metrics: &str) -> Finding {
+    match GoMemory::parse(metrics) {
+        Some(memory) if memory.binds() => Finding::GomemlimitBinding {
+            memory,
+            suggested: MemoryPreset::fitting(memory.needed_mib()),
+        },
+        Some(memory) => Finding::GomemlimitOk { memory },
+        None => Finding::GomemlimitUnknown {
+            reason: "/metrics has no Go GC metrics".to_owned(),
+        },
+    }
 }
 
 /// A Kubernetes memory quantity, such as `3461052Ki` or `2Gi`, in bytes; `None` for a form a
@@ -535,6 +557,30 @@ mod tests {
                 names: vec!["k3s-1".to_owned()]
             }]
         );
+    }
+
+    #[test]
+    fn a_binding_gomemlimit_names_the_preset_that_fits() {
+        // The metrics of the K3s server in zeatend#171: 856 watches, a live heap of 753 MB.
+        let issue = "go_gc_heap_live_bytes 7.53e+08\ngo_gc_heap_goal_bytes 1.02e+09\n\
+                     go_gc_gomemlimit_bytes 1.60e+09\ngo_gc_limiter_last_enabled_gc_cycle 18631\n\
+                     go_memory_classes_total_bytes 1.9e+09\n\
+                     go_memory_classes_heap_objects_bytes 1.0e+09\n\
+                     go_memory_classes_heap_unused_bytes 1.0e+08\n\
+                     go_memory_classes_heap_free_bytes 5.0e+07\n\
+                     go_memory_classes_heap_released_bytes 5.0e+08\n";
+        let Finding::GomemlimitBinding { suggested, .. } = gomemlimit(issue) else {
+            panic!("{:?}", gomemlimit(issue));
+        };
+        assert_eq!(suggested, MemoryPreset::Large);
+        let roomy = issue
+            .replace("1.02e+09", "1.6e+09")
+            .replace("cycle 18631", "cycle 0");
+        assert!(matches!(gomemlimit(&roomy), Finding::GomemlimitOk { .. }));
+        assert!(matches!(
+            gomemlimit("go_goroutines 10\n"),
+            Finding::GomemlimitUnknown { .. }
+        ));
     }
 
     #[test]

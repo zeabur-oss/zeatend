@@ -41,8 +41,8 @@ pub const AUDIT_LOG_DIR: &str = "/var/lib/rancher/k3s/server/logs";
 pub const MANIFESTS_DIR: &str = "/var/lib/rancher/k3s/server/manifests";
 /// The main configuration file of a server or a worker.
 pub const CONFIG_FILE: &str = "/etc/rancher/k3s/config.yaml";
-/// The drop-in that sets `GOMEMLIMIT` for `k3s server`. `install.sh` writes the unit and its
-/// environment file again on every install, so the limit is in a drop-in of its own.
+/// The drop-in that sets `GOMEMLIMIT` and `MemoryHigh` for `k3s server`. `install.sh` writes the
+/// unit and its environment file again on every install, so the limit is in a drop-in of its own.
 pub const MEMORY_DROP_IN: &str = "/etc/systemd/system/k3s.service.d/zeatend-memory.conf";
 /// The audit policy of a server.
 const AUDIT_POLICY_FILE: &str = "/etc/rancher/k3s/audit-policy.yaml";
@@ -108,13 +108,14 @@ pub fn footprint(role: Role, joined: bool) -> Vec<Remove> {
     paths
 }
 
-/// The unit drop-in with the `GOMEMLIMIT` of `tuning`, if it has one.
+/// The unit drop-in with the `GOMEMLIMIT` and `MemoryHigh` of `tuning`, if it has a limit.
 fn memory_drop_in(tuning: &HostTuning) -> Option<HostFile> {
-    tuning.environment().map(|environment| HostFile {
+    tuning.gomemlimit_mib.map(|_| HostFile {
         path: MEMORY_DROP_IN.to_owned(),
         mode: 0o644,
         content: format!(
-            "# Written by zeatend; `zeatend apply` writes it again.\n[Service]\n{environment}"
+            "# Written by zeatend; `zeatend apply` writes it again.\n[Service]\n{}",
+            tuning.service_lines()
         ),
     })
 }
@@ -340,16 +341,16 @@ mod tests {
 
     use super::*;
     use crate::cluster::Distribution;
-    use crate::tuning::MemoryTier;
+    use crate::tuning::MemoryPreset;
 
-    fn tuning(tier: MemoryTier) -> HostTuning {
+    fn tuning(tier: MemoryPreset) -> HostTuning {
         HostTuning::new(Distribution::K3s, tier)
     }
 
     fn options() -> Options {
         Options {
             tls_san: vec!["k8s.example.com".to_owned()],
-            tuning: tuning(MemoryTier::Small),
+            tuning: tuning(MemoryPreset::Small),
             own_network: false,
             disable: Vec::new(),
             api_server: authentication::ApiServer::default(),
@@ -483,7 +484,7 @@ mod tests {
 
     #[test]
     fn agents_get_the_kubelet_settings_and_no_server_keys() {
-        let files = agent_files(&tuning(MemoryTier::Standard)).unwrap();
+        let files = agent_files(&tuning(MemoryPreset::Medium)).unwrap();
         assert_eq!(files[0], K3S.sysctl());
         let config = yaml(&files[1].content);
         assert_eq!(config["protect-kernel-defaults"], true);
@@ -535,13 +536,13 @@ mod tests {
     fn the_server_gets_its_reserves_and_gomemlimit_by_tier() {
         for (tier, kube, soft, limit) in [
             (
-                MemoryTier::Small,
+                MemoryPreset::Small,
                 "kube-reserved=memory=100Mi",
                 false,
                 "600MiB",
             ),
             (
-                MemoryTier::Standard,
+                MemoryPreset::Medium,
                 "kube-reserved=memory=1530Mi",
                 true,
                 "1530MiB",
