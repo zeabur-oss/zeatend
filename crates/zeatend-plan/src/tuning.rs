@@ -164,7 +164,7 @@ const EVICTION_SOFT_MIB: u64 = 400;
 
 /// The memory in the `k3s` unit other than `k3s server`: containerd, a shim of about 5 MiB per
 /// pod and the kernel's memory, as measured with 110 pods, the kubelet's default most.
-pub const K3S_CONTAINERD_MIB: u64 = 768;
+const K3S_CONTAINERD_MIB: u64 = 768;
 /// The budget of the `large` preset. Its `GOMEMLIMIT`, 2073 MiB, leaves room for a live heap of
 /// about 900 MiB. A K3s server with 150 CRDs, 800 watches and 110 pods measured 640 MiB.
 const K3S_LARGE_MIB: u64 = 3072;
