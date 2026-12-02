@@ -15,7 +15,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::PlanError;
 use crate::cluster::{Distribution, Rancher};
 
 /// The memory preset of a K3s server, `memory.preset` in the configuration. Without one, the
@@ -25,7 +24,7 @@ use crate::cluster::{Distribution, Rancher};
     tag = "preset",
     rename_all = "kebab-case",
     rename_all_fields = "camelCase",
-    deny_unknown_fields
+    try_from = "MemorySection"
 )]
 pub enum MemoryPreset {
     /// The default of a host with 4 GiB or less, such as a 2 CPU VM with 2 GiB or 4 GiB.
@@ -58,24 +57,6 @@ impl MemoryPreset {
         }
     }
 
-    /// Checks the values serde cannot.
-    ///
-    /// # Errors
-    ///
-    /// When a custom `gomemlimitMib` is larger than its `kubeReservedMib`.
-    pub fn check(self) -> Result<(), PlanError> {
-        match self {
-            Self::Custom {
-                kube_reserved_mib,
-                gomemlimit_mib,
-            } if gomemlimit_mib > kube_reserved_mib => Err(PlanError::Config(format!(
-                "memory.gomemlimitMib ({gomemlimit_mib}) is larger than memory.kubeReservedMib \
-                 ({kube_reserved_mib}); GOMEMLIMIT is a part of the memory kept for K3s"
-            ))),
-            Self::Small | Self::Medium | Self::Large | Self::Custom { .. } => Ok(()),
-        }
-    }
-
     /// The smallest preset of K3s whose `GOMEMLIMIT` is at least `gomemlimit_mib`; above
     /// [`Self::Large`], a custom one with that limit and the budget it needs.
     #[must_use]
@@ -85,10 +66,65 @@ impl MemoryPreset {
             .find(|preset| {
                 HostTuning::new(Distribution::K3s, *preset).gomemlimit_mib >= Some(gomemlimit_mib)
             })
-            .unwrap_or(Self::Custom {
+            .unwrap_or_else(|| Self::Custom {
                 kube_reserved_mib: (gomemlimit_mib * 10).div_ceil(9) + K3S_CONTAINERD_MIB,
                 gomemlimit_mib,
             })
+    }
+}
+
+/// `memory` as the configuration file has it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MemorySection {
+    preset: PresetName,
+    kube_reserved_mib: Option<u64>,
+    gomemlimit_mib: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum PresetName {
+    Small,
+    Medium,
+    Large,
+    Custom,
+}
+
+impl TryFrom<MemorySection> for MemoryPreset {
+    type Error = String;
+
+    fn try_from(section: MemorySection) -> Result<Self, String> {
+        let preset = match (
+            section.preset,
+            section.kube_reserved_mib,
+            section.gomemlimit_mib,
+        ) {
+            (PresetName::Small, None, None) => Self::Small,
+            (PresetName::Medium, None, None) => Self::Medium,
+            (PresetName::Large, None, None) => Self::Large,
+            (PresetName::Custom, Some(kube_reserved_mib), Some(gomemlimit_mib)) => {
+                if gomemlimit_mib > kube_reserved_mib {
+                    return Err(format!(
+                        "gomemlimitMib ({gomemlimit_mib}) is larger than kubeReservedMib \
+                         ({kube_reserved_mib}); GOMEMLIMIT is a part of the memory kept for K3s"
+                    ));
+                }
+                Self::Custom {
+                    kube_reserved_mib,
+                    gomemlimit_mib,
+                }
+            }
+            (PresetName::Custom, ..) => {
+                return Err("the custom preset takes kubeReservedMib and gomemlimitMib".to_owned());
+            }
+            (PresetName::Small | PresetName::Medium | PresetName::Large, ..) => {
+                return Err(
+                    "only the custom preset takes kubeReservedMib and gomemlimitMib".to_owned(),
+                );
+            }
+        };
+        Ok(preset)
     }
 }
 
@@ -129,8 +165,8 @@ const EVICTION_SOFT_MIB: u64 = 400;
 /// The memory in the `k3s` unit other than `k3s server`: containerd, a shim of about 5 MiB per
 /// pod and the kernel's memory, as measured with 110 pods, the kubelet's default most.
 pub const K3S_CONTAINERD_MIB: u64 = 768;
-/// The budget of the `large` preset. Its `GOMEMLIMIT`, 2073 MiB, fits a live heap of about
-/// 900 MiB, as measured on a control plane with 150 CRDs and 800 watches.
+/// The budget of the `large` preset. Its `GOMEMLIMIT`, 2073 MiB, leaves room for a live heap of
+/// about 900 MiB. A K3s server with 150 CRDs, 800 watches and 110 pods measured 640 MiB.
 const K3S_LARGE_MIB: u64 = 3072;
 
 /// K3s on a host with more than 4 GiB: `k3s server` and containerd at idle, 1530 MiB, and the same
@@ -398,17 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn a_custom_gomemlimit_above_its_budget_is_refused() {
-        let custom = |kube_reserved_mib, gomemlimit_mib| MemoryPreset::Custom {
-            kube_reserved_mib,
-            gomemlimit_mib,
-        };
-        assert!(custom(3072, 2560).check().is_ok());
-        assert!(custom(3072, 3072).check().is_ok());
-        assert!(custom(2048, 2560).check().is_err());
-    }
-
-    #[test]
     fn the_fitting_preset_is_the_smallest_whose_limit_holds_the_need() {
         let limit = |preset| {
             HostTuning::new(Distribution::K3s, preset)
@@ -423,7 +448,6 @@ mod tests {
         assert_eq!(MemoryPreset::fitting(medium + 1), MemoryPreset::Large);
         assert_eq!(MemoryPreset::fitting(large), MemoryPreset::Large);
         let custom = MemoryPreset::fitting(large + 1000);
-        assert!(custom.check().is_ok());
         let tuning = HostTuning::new(Distribution::K3s, custom);
         assert_eq!(tuning.gomemlimit_mib, Some(large + 1000));
         assert!((large + 1000) * 10 / 9 + K3S_CONTAINERD_MIB <= tuning.kubelet.unwrap().kube);

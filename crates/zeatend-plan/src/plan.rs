@@ -273,20 +273,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     let mut findings: Vec<Finding> = node_name::localhost_note(&node_name, facts)
         .into_iter()
         .collect();
-    let preset = config
-        .memory
-        .unwrap_or_else(|| MemoryPreset::of(facts.memory_mib));
-    let tuning = HostTuning::new(config.distribution, preset);
-    if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet)
-        && kept.system + kept.kube + kept.eviction_hard >= facts.memory_mib
-    {
-        return Err(PlanError::Config(format!(
-            "memory: the preset keeps {} MiB from pods and this host has {} MiB, so no pod would \
-             fit; choose a smaller one",
-            kept.system + kept.kube + kept.eviction_hard,
-            facts.memory_mib
-        )));
-    }
+    let (preset, tuning) = tuning(config, facts.memory_mib)?;
     let mut canal_iface = None;
     let (release, mut host_files) = if let Some(rancher) = config.distribution.rancher() {
         memory(rancher, facts, &mut findings)?;
@@ -380,6 +367,25 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
         findings: findings.into_iter().map(Check::from).collect(),
         preconditions: Preconditions::default(),
     })
+}
+
+/// The memory preset, the configuration's or else the one of the host's size, and its tuning.
+/// Stops a configured preset that leaves no memory for pods.
+fn tuning(config: &Config, memory_mib: u64) -> Result<(MemoryPreset, HostTuning), PlanError> {
+    let preset = config
+        .memory
+        .unwrap_or_else(|| MemoryPreset::of(memory_mib));
+    let tuning = HostTuning::new(config.distribution, preset);
+    if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet) {
+        let kept = kept.system + kept.kube + kept.eviction_hard;
+        if kept >= memory_mib {
+            return Err(PlanError::Config(format!(
+                "memory: the preset keeps {kept} MiB from pods and this host has {memory_mib} \
+                 MiB, so no pod would fit; choose a smaller one"
+            )));
+        }
+    }
+    Ok((preset, tuning))
 }
 
 /// Stops a first install of K3s or RKE2 on a host with too little memory. A cluster that runs
@@ -939,9 +945,9 @@ mod tests {
             ..facts()
         };
         let large = config("memory: {preset: large}");
-        let plan = plan(&large, &on(8192)).unwrap();
-        assert_eq!(plan.memory, MemoryPreset::Large);
-        assert_eq!(plan.tuning.memory_high_mib, Some(3072));
+        let planned = plan(&large, &on(8192)).unwrap();
+        assert_eq!(planned.memory, MemoryPreset::Large);
+        assert_eq!(planned.tuning.memory_high_mib, Some(3072));
         assert!(matches!(plan(&large, &on(3500)), Err(PlanError::Config(_))));
         assert_eq!(
             plan(&config("memory: {preset: small}"), &on(8192))

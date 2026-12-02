@@ -74,7 +74,7 @@ Zeabur Catalog 会在多节点集群上安装 Longhorn。Longhorn 通过 iSCSI �
 | --- | --- | --- | --- | --- |
 | `small` | 100 MiB | 600 MiB | 无 | 内存不超过 4 GiB 的主机默认使用。 |
 | `medium` | 1530 MiB | 1530 MiB | 无 | 内存超过 4 GiB 的主机默认使用。 |
-| `large` | 3072 MiB | 2073 MiB | 3072 MiB | 运行大量 operator 或 CRD 的控制平面。 |
+| `large` | 3072 MiB | 2073 MiB | 3072 MiB | 运行大量 operator 或包含大量 CRD 的控制平面。 |
 | `custom` | `kubeReservedMib` | `gomemlimitMib` | `kubeReservedMib` | 填入 `zeatend doctor` 建议的值。 |
 
 ```yaml
@@ -84,9 +84,9 @@ memory:
   gomemlimitMib: 2954
 ```
 
-使用 `large` 或 `custom` 时，`kube-reserved` 就是 K3s 实际可用的额度：K3s 和 containerd 用超后，内核会减慢它们并回收内存。Pod 不在 `k3s` 服务中，因此不受这个额度限制。`GOMEMLIMIT` 是额度减去 768 MiB 后的 90%。这 768 MiB 留给 containerd、它的 shim 和内核，是在 110 个 Pod 下测得的值。`custom` 的 `gomemlimitMib` 不能大于 `kubeReservedMib`。
+使用 `large` 或 `custom` 时，K3s 和 containerd 的内存用量超过 `kube-reserved` 后，内核会限制运行速度并回收内存。Pod 不在 `k3s` 服务中，因此不受这个限制。`GOMEMLIMIT` 是 `kube-reserved` 减去 768 MiB 后的 90%。这 768 MiB 留给 containerd、它的 shim 和内核，是在 110 个 Pod 下测得的值。`custom` 的 `gomemlimitMib` 不能大于 `kubeReservedMib`。
 
-预设越大，Pod 可用的内存越少。如果预设让 Pod 没有内存可用，`plan` 会停止。更改预设会重启 K3s，Kubernetes API 会短暂停止响应。等 `zeatend doctor` 报告 `GOMEMLIMIT` 过紧时再更换，详见[检查集群](../operations/maintain.mdx#检查集群)。
+预设越大，Pod 可用的内存越少。如果预设让 Pod 没有内存可用，`plan` 会停止。更改预设会重启 K3s，Kubernetes API 会短暂停止响应。`zeatend doctor` 报告 `GOMEMLIMIT` 限制了 heap 的增长时，再选择合适的内存预设，详见[检查集群](../operations/maintain.mdx#检查集群)。
 
 ## 加入集群的节点
 

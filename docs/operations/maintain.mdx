@@ -35,7 +35,7 @@ The heap of `k3s server` grows with the cluster's objects, CRDs and watches, not
 warn GOMEMLIMIT         GOMEMLIMIT binds: the live heap of k3s server is 1372 MiB, its heap goal 1372 MiB and the limit 1530 MiB, …
 ```
 
-The warning names the smallest [memory preset](../reference/configuration.mdx#memory-preset) that leaves room for twice the live heap and the runtime's other memory. Above `large`, it names `custom` values. Add that line to `/etc/zeatend/config.yaml` and run `sudo zeatend apply`. Zeatend never changes the preset by itself: the heap changes when workloads change, and a restart of K3s stops the API for a short time.
+The warning names the smallest [memory preset](../reference/configuration.mdx#memory-preset) that leaves room for twice the live heap and the runtime's other memory. Above `large`, it names `custom` values. Set that `memory` in `/etc/zeatend/config.yaml`, in place of any `memory` there, and run `sudo zeatend apply`. Zeatend never changes the preset by itself: the heap changes when workloads change, and a restart of K3s stops the API for a short time.
 
 ## Upgrade
 

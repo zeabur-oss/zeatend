@@ -27,15 +27,15 @@ sudo zeatend doctor
 
 每一行非 `ok` 的結果都會說明該怎麼處理。`doctor` 使用與監控外掛相同的結束碼：一切正常為 0，警告為 1，失敗為 2，無法執行檢查為 3。在監控系統或 systemd 計時器中執行，就能提早得知問題。
 
-### GOMEMLIMIT 太緊時
+### GOMEMLIMIT 限制 heap 成長時
 
 `k3s server` 的 heap 會隨叢集裡的物件、CRD 和 watch 變多而變大，跟主機記憶體多寡無關。`doctor` 會讀取伺服器的 `/metrics`，在 heap 目標不到存活 heap 的兩倍，或 K3s 啟動後 Go 垃圾回收的 CPU 限制器開啟過時發出警告。這時伺服器有很多 CPU 花在垃圾回收上。
 
 ```text
-warn GOMEMLIMIT         GOMEMLIMIT 壓住了 heap：k3s server 的存活 heap 是 1372 MiB，heap 目標 1372 MiB，上限 1530 MiB，…
+warn GOMEMLIMIT         GOMEMLIMIT 限制了 heap 的成長：k3s server 的存活 heap 是 1372 MiB，heap 目標大小為 1372 MiB，上限為 1530 MiB，…
 ```
 
-警告會列出最小、足以容納兩倍存活 heap 和執行階段其他記憶體的[記憶體預設組合](../reference/configuration.mdx#記憶體預設組合)；比 `large` 還大時，會列出 `custom` 的值。把那一行加進 `/etc/zeatend/config.yaml`，再執行 `sudo zeatend apply`。Zeatend 不會自己換預設組合：heap 會隨工作負載改變，而重新啟動 K3s 會讓 API 短暫停止回應。
+警告會列出最小、足以容納兩倍存活 heap 和執行階段其他記憶體的[記憶體預設組合](../reference/configuration.mdx#記憶體預設組合)；比 `large` 還大時，會列出 `custom` 的值。在 `/etc/zeatend/config.yaml` 設定警告建議的 `memory`，取代原有的 `memory` 設定，再執行 `sudo zeatend apply`。Zeatend 不會自己換預設組合：heap 會隨工作負載改變，而重新啟動 K3s 會讓 API 短暫停止回應。
 
 ## 升級
 

@@ -544,14 +544,11 @@ impl Config {
                     .to_owned(),
             ));
         }
-        if let Some(memory) = self.memory {
-            if self.distribution != Distribution::K3s {
-                return Err(PlanError::Config(format!(
-                    "memory: only K3s takes a memory preset; remove it for {}",
-                    self.distribution.title()
-                )));
-            }
-            memory.check()?;
+        if self.memory.is_some() && self.distribution != Distribution::K3s {
+            return Err(PlanError::Config(format!(
+                "memory: only K3s takes a memory preset; remove it for {}",
+                self.distribution.title()
+            )));
         }
         self.api_server.check()?;
         self.network.check(self.distribution)?;

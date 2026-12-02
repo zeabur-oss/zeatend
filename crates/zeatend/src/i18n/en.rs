@@ -551,7 +551,8 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::GomemlimitBinding { memory, suggested } => format!(
             "GOMEMLIMIT binds: the live heap of k3s server is {} MiB, its heap goal {} MiB and \
              the limit {} MiB{}, so it collects garbage more often. Set `{}` in the \
-             configuration file and run `sudo zeatend apply`, which restarts K3s",
+             configuration file, in place of any `memory` there, and run `sudo zeatend apply`, \
+             which restarts K3s",
             memory.live_mib,
             memory.goal_mib,
             memory.limit_mib,

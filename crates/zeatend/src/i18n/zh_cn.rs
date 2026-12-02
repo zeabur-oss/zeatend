@@ -508,9 +508,9 @@ fn finding(finding: &Finding) -> String {
             memory.goal_mib, memory.live_mib, memory.limit_mib
         ),
         Finding::GomemlimitBinding { memory, suggested } => format!(
-            "GOMEMLIMIT 压住了 heap：k3s server 的存活 heap 是 {} MiB，heap 目标 {} MiB，上限 {} \
-             MiB{}，所以垃圾回收运行得更频繁。请在配置文件中加上 `{}`，再执行 `sudo zeatend \
-             apply`，K3s 会重新启动",
+            "GOMEMLIMIT 限制了 heap 的增长：k3s server 的存活 heap 是 {} MiB，heap 目标大小为 {} \
+             MiB，上限为 {} MiB{}，所以垃圾回收更频繁。请在配置文件中设置 `{}`，替换原有的 \
+             `memory` 配置，再运行 `sudo zeatend apply`，K3s 会重启",
             memory.live_mib,
             memory.goal_mib,
             memory.limit_mib,
