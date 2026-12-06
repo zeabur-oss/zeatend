@@ -2,6 +2,22 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.1.5 (2026-12-06)
+
+### Fixes
+
+#### Clearer wording on the screens and in the checks
+
+The screens, host checks and messages of zeatend are reworded in English, Traditional Chinese and Simplified Chinese, so that each language reads like a localized product instead of casual speech. A warning in a Chinese check list now reads 警告. No command, option or behavior changes.
+
+#### Sizes in bytes and times in milliseconds in the plan JSON, and one telemetry switch
+
+`zeatend plan --json` and the plan file that `zeatend apply --plan` reads now write every size in bytes and every time in milliseconds, with the unit in the field name: `memoryBytes`, `gomemlimitBytes`, `freeBytes`, `medianMs` and the like. A plan file written by an older zeatend no longer applies: run `zeatend plan --json` again. The `telemetry` key of the configuration file takes `on`, `off` or `debug`, the same values as `ZEATEND_TELEMETRY`; `true` and `false` still work as `on` and `off`.
+
+#### Add K3s servers on embedded etcd
+
+`clusterInit: true` in the configuration of a K3s server keeps the cluster's data in embedded etcd. On an installed server, the next `apply` restarts K3s, which moves the data from SQLite to etcd. `zeatend node add --role server` then prints the configuration and server token for another K3s server, and stops on SQLite with what to change. `zeatend doctor` on a server reports the etcd members whose nodes are not Ready, and warns about a control plane of two servers.
+
 ## 0.1.4 (2026-12-02)
 
 ### Fixes
