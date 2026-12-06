@@ -21,8 +21,8 @@ Kubernetes 运行起来后，Zeatend 的工作就完成了。Zeatend 不安装 Z
 ## Zeatend 能做什么
 
 - 在使用 systemd 的 Linux 服务器上安装以下三种发行版之一：
-  - **K3s**：默认选择，一台服务器，可以按需添加工作节点。
-  - **RKE2**：用三台或更多服务器组成控制平面，一台服务器停机后，集群仍能运行。
+  - **K3s**：默认选择，一台服务器，可以按需添加工作节点；也可以用 etcd 运行三台服务器，一台服务器停机后，集群仍能运行。
+  - **RKE2**：用三台或更多配置较高的服务器组成控制平面。
   - **KubeSolo**：用于一台小型服务器，不能添加其他节点，也不执行网络策略，所以上面的 Zeabur 开源版项目之间不隔离。
 - 先检查服务器。没有 root 权限、没有 systemd、KubeSolo 主机上装了 Docker、端口已占用或磁盘空间不足时，停止安装。
 - 下载各发行版的文件，并用 Zeatend 内置的摘要验证。
@@ -43,7 +43,7 @@ Kubernetes 运行起来后，Zeatend 的工作就完成了。Zeatend 不安装 Z
 
 ## 运维
 
-- [添加节点](operations/add-nodes.mdx)：向集群添加工作节点；RKE2 还可以添加服务器。
+- [添加节点](operations/add-nodes.mdx)：向集群添加工作节点或更多服务器。
 - [维护集群](operations/maintain.mdx)：升级 Zeatend 和 Kubernetes、更新证书、备份数据和检查集群。
 - [卸载](operations/uninstall.mdx)：从服务器上移除集群。
 

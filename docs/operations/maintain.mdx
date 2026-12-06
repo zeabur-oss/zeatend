@@ -22,6 +22,7 @@ sudo zeatend doctor
 | install record | Zeatend wrote the install record, and the record isn't from a newer Zeatend. |
 | nodes | Every node is `Ready`. A worker checks its own node only. |
 | kubelet reserves | The kubelet keeps enough memory from pods for the system. |
+| etcd | On a server of a cluster with two or more etcd members, the nodes of the members are `Ready`, and etcd keeps a majority when one goes down. |
 | GOMEMLIMIT | On a K3s server, `GOMEMLIMIT` leaves the heap of `k3s server` room to grow to twice its live objects. |
 | Secrets encryption | On a K3s or RKE2 server, the API server stores Secrets encrypted. |
 
@@ -114,7 +115,7 @@ Zeatend doesn't take backups. Back up two things: the cluster's datastore, and t
 
 | Distribution | Datastore | Back up |
 | --- | --- | --- |
-| K3s | SQLite in `/var/lib/rancher/k3s/server/db/` | That folder and the token `/var/lib/rancher/k3s/server/token`. |
+| K3s | SQLite in `/var/lib/rancher/k3s/server/db/`, or etcd with `clusterInit`. On etcd, each server takes a snapshot at 00:00 and 12:00 and keeps 5, in `/var/lib/rancher/k3s/server/db/snapshots/`. | On SQLite, that folder and the token `/var/lib/rancher/k3s/server/token`. On etcd, copy the snapshots and the token off the server; `sudo k3s etcd-snapshot save` takes one now. |
 | RKE2 | etcd. Each server takes a snapshot at 00:00 and 12:00 and keeps 5, in `/var/lib/rancher/rke2/server/db/snapshots/`. | Copy the snapshots and the token `/var/lib/rancher/rke2/server/token` off the server. `sudo rke2 etcd-snapshot save` takes one now. |
 | KubeSolo | SQLite in `/var/lib/kubesolo/kine/db/` | `/var/lib/kubesolo`, which also holds the certificates, with KubeSolo stopped. |
 

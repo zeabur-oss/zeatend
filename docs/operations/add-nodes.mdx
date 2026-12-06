@@ -7,7 +7,7 @@ description: Run zeatend node add on a server, run the commands it prints on the
 
 | Distribution | What you can add |
 | --- | --- |
-| K3s | Workers. K3s set up by Zeatend has one server. |
+| K3s | Workers, and more servers with `--role server` once the first server runs etcd. See [Add K3s servers](#add-k3s-servers). |
 | RKE2 | Workers, and more servers with `--role server`. |
 | KubeSolo | Nothing. KubeSolo runs one node. |
 
@@ -29,7 +29,7 @@ Add my new server to my Zeatend cluster by following https://oss.zeabur.com/docs
   | --- | --- | --- |
   | To the servers | TCP 6443 | TCP 9345 and 6443 |
   | Between all nodes | TCP 10250, UDP 8472 (flannel VXLAN) | TCP 10250 and 9099, UDP 8472 (Canal VXLAN) |
-  | Between servers | None | TCP 2379 to 2381 |
+  | Between servers | TCP 2379 and 2380 | TCP 2379 to 2381 |
 
   Keep UDP 8472 closed to the internet. If it is blocked between nodes, pods on different nodes can't reach each other.
 
@@ -44,7 +44,7 @@ On a server of the cluster, run:
 sudo zeatend node add
 ```
 
-On RKE2, add `--role server` to add a server instead of a worker. The new server reaches this one at this node's `InternalIP`; to use another address, add `--address <address>`.
+Add `--role server` to add a server instead of a worker. The new server reaches this one at this node's `InternalIP`; to use another address, add `--address <address>`.
 
 It prints the commands for the new server:
 
@@ -80,7 +80,7 @@ A worker's token joins workers for one hour. Change that with `--ttl`, such as `
 
 The configuration turns on `storage.longhorn`, because the new node makes the cluster multi-node and the Zeabur catalog then recommends [Longhorn](../reference/configuration.mdx#longhorn). When this server's configuration doesn't turn it on, the output also tells you to turn it on here and run `zeatend apply`, so this server is prepared too.
 
-An RKE2 server gets the cluster's server token instead, which doesn't expire and joins servers and workers. Its configuration also copies this server's `disable` list and `apiServer` settings, because every server runs an API server and deploys the packaged components. Keep the output out of chats and tickets.
+A server gets the cluster's server token instead, which doesn't expire and joins servers and workers. Its configuration also copies this server's `disable` list and `apiServer` settings, because every server runs an API server and deploys the packaged components. Keep the output out of chats and tickets.
 
 </Step>
 <Step>
@@ -140,14 +140,26 @@ The second revokes the worker's token. Replace `abcdef` with the token ID it pri
 sudo /usr/local/bin/k3s token delete abcdef
 ```
 
-On RKE2, the commands use `/var/lib/rancher/rke2/bin/kubectl`, `/etc/rancher/rke2/rke2.yaml` and `rke2 token delete`. The server token of an RKE2 server can't be revoked this way.
+On RKE2, the commands use `/var/lib/rancher/rke2/bin/kubectl`, `/etc/rancher/rke2/rke2.yaml` and `rke2 token delete`. A server token can't be revoked this way.
 
 Keep `/etc/zeatend/config.yaml` on the new server: `zeatend apply` reads it again when you upgrade. A revoked token in it joins nothing.
 
 </Step>
 </Steps>
 
-## How many RKE2 servers
+## Add K3s servers
+
+A K3s server that Zeatend installs keeps the cluster's data in SQLite, and another server can join only a cluster on [embedded etcd](https://docs.k3s.io/datastore/ha-embedded). `zeatend node add --role server` stops and says so on SQLite. To move the data to etcd, add this line to `/etc/zeatend/config.yaml` on the first server and run `sudo zeatend apply`:
+
+```yaml
+clusterInit: true
+```
+
+`apply` restarts K3s, which moves the data from SQLite to etcd as it starts. The Kubernetes API stops answering for a short time. [Back up](maintain.mdx#back-up) the data before you do this: the move can't be undone. A new cluster can set `clusterInit: true` from the first install. A cluster that an earlier Zeatend installed with a network plugin of its own (`flannel-backend: none` in `/etc/rancher/k3s/config.yaml`) takes workers only: a server that joins runs K3s's flannel.
+
+Then add servers as above. Each new server joins etcd through the server that `zeatend node add` ran on. Give every server the same `disable` and `apiServer` values: `zeatend node add` prints them. If clients reach the API server at a DNS name, add it to `host.tlsSan` on every server.
+
+## How many servers
 
 etcd needs a majority of the servers to run. With three servers, the cluster keeps running when one goes down. With two, losing either one stops the cluster, so add a third.
 

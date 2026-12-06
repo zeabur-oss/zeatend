@@ -22,8 +22,8 @@ use crate::tuning::MemoryPreset;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
-    /// `k3s`, the default; `rke2` for a control plane of three servers; `kubesolo` for one node
-    /// with little memory.
+    /// `k3s`, the default; `rke2` for a control plane of three servers on larger hosts;
+    /// `kubesolo` for one node with little memory.
     #[serde(default)]
     pub distribution: Distribution,
     /// A K3s or RKE2 release other than the pinned one, such as `v1.37.1+k3s1` or
@@ -57,6 +57,11 @@ pub struct Config {
     /// Host settings.
     #[serde(default)]
     pub host: Host,
+    /// K3s only: keep the cluster's data in embedded etcd instead of `SQLite`, so that more
+    /// servers can join. On an installed server, the next `apply` restarts K3s, which moves the
+    /// data to etcd. RKE2 always runs etcd.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cluster_init: bool,
     /// The memory preset of a K3s server. Absent: the host's size picks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<MemoryPreset>,
@@ -304,7 +309,8 @@ pub enum Role {
     /// An agent: runs workloads.
     #[default]
     Worker,
-    /// An RKE2 server: control plane and etcd, and workloads. K3s takes no second server.
+    /// A server: control plane and etcd, and workloads. On K3s, the first server must run etcd
+    /// (`clusterInit`).
     Server,
 }
 
@@ -368,9 +374,6 @@ impl JoinConfig {
         let join = &self.join;
         let rancher = self.rancher()?;
         check_version(self.distribution, self.version.as_deref())?;
-        if join.role == Role::Server && !rancher.takes_servers() {
-            return Err(PlanError::SecondServer);
-        }
         server_address(&join.server, rancher.join_port())?;
         match (&join.token, &join.token_file) {
             (Some(_), Some(_)) => {
@@ -547,6 +550,12 @@ impl Config {
                     .to_owned(),
             ));
         }
+        if self.cluster_init && self.distribution != Distribution::K3s {
+            return Err(PlanError::Config(format!(
+                "clusterInit: only K3s takes it; remove it for {}",
+                self.distribution.title()
+            )));
+        }
         if self.memory.is_some() && self.distribution != Distribution::K3s {
             return Err(PlanError::Config(format!(
                 "memory: only K3s takes a memory preset; remove it for {}",
@@ -712,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn k3s_takes_workers_and_points_a_second_server_at_rke2() {
+    fn k3s_takes_workers_and_servers() {
         let worker = Document::parse(&format!(
             "join:\n  server: https://10.0.0.5:6443\n  token: K10{HASH}::abcdef.0123456789abcdef\n"
         ));
@@ -720,12 +729,25 @@ mod tests {
             panic!("{worker:?}");
         };
         assert_eq!(worker.distribution, Distribution::K3s);
-        let err = Document::parse(&format!(
+        let server = Document::parse(&format!(
             "join:\n  server: https://10.0.0.5:6443\n  role: server\n  token: K10{HASH}::server:s3cret\n"
-        ))
-        .unwrap_err();
-        assert!(matches!(err, PlanError::SecondServer), "{err}");
-        assert!(err.to_string().contains("distribution: rke2"), "{err}");
+        ));
+        assert!(
+            matches!(&server, Ok(Document::Join(c)) if c.join.role == Role::Server),
+            "{server:?}"
+        );
+    }
+
+    #[test]
+    fn only_k3s_takes_cluster_init() {
+        assert!(Config::parse("clusterInit: true\n").unwrap().cluster_init);
+        for distribution in ["rke2", "kubesolo"] {
+            let err = Config::parse(&format!(
+                "distribution: {distribution}\nclusterInit: true\n"
+            ))
+            .unwrap_err();
+            assert!(err.to_string().contains("only K3s"), "{err}");
+        }
     }
 
     #[test]

@@ -21,8 +21,8 @@ Zeatend's job ends once Kubernetes runs. It doesn't install Zeabur OSS: one `hel
 ## What Zeatend does
 
 - Installs one of three distributions on a Linux server with systemd:
-  - **K3s**, the default. One server, and as many workers as you add.
-  - **RKE2**, for a control plane of three or more servers, so the cluster keeps running when one server goes down.
+  - **K3s**, the default. One server and as many workers as you add, or three servers on etcd, so the cluster keeps running when one server goes down.
+  - **RKE2**, for a control plane of three or more larger servers.
   - **KubeSolo**, for one small server. It takes no other nodes, and it enforces no network policies, so Zeabur OSS projects on it aren't isolated from each other.
 - Checks the server first and stops when the server can't run the cluster: no root, no systemd, Docker on a KubeSolo host, ports in use, or too little disk space.
 - Downloads each distribution's files and checks them against digests built into Zeatend.
@@ -43,7 +43,7 @@ Zeatend's job ends once Kubernetes runs. It doesn't install Zeabur OSS: one `hel
 
 ## Operate
 
-- [Add nodes](operations/add-nodes.mdx): Join workers, or on RKE2 more servers, to the cluster.
+- [Add nodes](operations/add-nodes.mdx): Join workers or more servers to the cluster.
 - [Maintain the cluster](operations/maintain.mdx): Upgrade Zeatend and Kubernetes, renew certificates, back up the data, and check the cluster.
 - [Uninstall](operations/uninstall.mdx): Remove the cluster from a server.
 

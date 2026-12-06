@@ -7,7 +7,7 @@ description: 在伺服器執行 zeatend node add，再到新伺服器執行輸�
 
 | 發行版 | 可新增的節點 |
 | --- | --- |
-| K3s | 工作節點。Zeatend 設定的 K3s 只有一台伺服器。 |
+| K3s | 工作節點。第一台伺服器改用 etcd 後，也能用 `--role server` 新增伺服器，詳見[新增 K3s 伺服器](#新增-k3s-伺服器)。 |
 | RKE2 | 工作節點，也能用 `--role server` 新增伺服器。 |
 | KubeSolo | 無法新增。KubeSolo 只執行一個節點。 |
 
@@ -29,7 +29,7 @@ description: 在伺服器執行 zeatend node add，再到新伺服器執行輸�
   | --- | --- | --- |
   | 連到伺服器 | TCP 6443 | TCP 9345 和 6443 |
   | 所有節點之間 | TCP 10250、UDP 8472（flannel VXLAN） | TCP 10250 和 9099、UDP 8472（Canal VXLAN） |
-  | 伺服器之間 | 無 | TCP 2379 到 2381 |
+  | 伺服器之間 | TCP 2379 和 2380 | TCP 2379 到 2381 |
 
   不要對網際網路開放 UDP 8472。如果節點之間封鎖這個連接埠，不同節點上的副本就無法互相連線。
 
@@ -44,7 +44,7 @@ description: 在伺服器執行 zeatend node add，再到新伺服器執行輸�
 sudo zeatend node add
 ```
 
-在 RKE2 上，要新增伺服器而非工作節點，請加上 `--role server`。新伺服器會連到這個節點的 `InternalIP`；要使用其他位址，請加上 `--address <address>`。
+要新增伺服器而非工作節點，請加上 `--role server`。新伺服器會連到這個節點的 `InternalIP`；要使用其他位址，請加上 `--address <address>`。
 
 輸出的內容如下，請在新伺服器執行其中的指令：
 
@@ -80,7 +80,7 @@ When the node is Ready, here:
 
 設定檔會開啟 `storage.longhorn`：加入新節點後叢集就有多個節點，Zeabur 型錄這時會推薦 [Longhorn](../reference/configuration.mdx#longhorn)。如果這台伺服器的設定檔沒有開啟它，輸出也會請你在這台開啟並執行 `zeatend apply`，讓這台也準備好。
 
-RKE2 伺服器拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把輸出貼到聊天室或工單。
+新增伺服器時拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把輸出貼到聊天室或工單。
 
 </Step>
 <Step>
@@ -140,14 +140,26 @@ sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s
 sudo /usr/local/bin/k3s token delete abcdef
 ```
 
-在 RKE2 上，指令會使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。RKE2 伺服器的伺服器權杖無法用這種方式撤銷。
+在 RKE2 上，指令會使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。伺服器權杖無法用這種方式撤銷。
 
 保留新伺服器上的 `/etc/zeatend/config.yaml`：升級時，`zeatend apply` 會再次讀取這個檔案。檔案內已撤銷的權杖無法再用來加入節點。
 
 </Step>
 </Steps>
 
-## RKE2 需要幾台伺服器
+## 新增 K3s 伺服器
+
+Zeatend 安裝的 K3s 伺服器把叢集資料存在 SQLite，而其他伺服器只能加入使用[內嵌 etcd](https://docs.k3s.io/datastore/ha-embedded) 的叢集。在 SQLite 上執行 `zeatend node add --role server` 會停下來並說明原因。要把資料移到 etcd，請在第一台伺服器的 `/etc/zeatend/config.yaml` 加上這一行，再執行 `sudo zeatend apply`：
+
+```yaml
+clusterInit: true
+```
+
+`apply` 會重新啟動 K3s，K3s 啟動時會把資料從 SQLite 移到 etcd，Kubernetes API 會短暫沒有回應。這個動作無法復原，請先[備份](maintain.mdx#備份)資料。新叢集也可以在第一次安裝時就設定 `clusterInit: true`。舊版 Zeatend 用自己的網路外掛安裝的叢集（`/etc/rancher/k3s/config.yaml` 裡有 `flannel-backend: none`）只能加入工作節點，因為加入的伺服器會執行 K3s 內建的 flannel。
+
+接著照上面的步驟新增伺服器。每台新伺服器都會透過執行 `zeatend node add` 的那台伺服器加入 etcd。所有伺服器的 `disable` 和 `apiServer` 都要相同，`zeatend node add` 會把它們印出來。如果用戶端用 DNS 名稱連到 API 伺服器，請在每台伺服器的 `host.tlsSan` 加上這個名稱。
+
+## 需要幾台伺服器
 
 etcd 需要過半數伺服器運作。三台伺服器中有一台停機時，叢集仍可運作；只有兩台時，任何一台停機都會讓叢集停止運作，所以請新增第三台。
 

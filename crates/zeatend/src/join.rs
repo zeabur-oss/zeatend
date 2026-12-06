@@ -218,6 +218,16 @@ pub(crate) async fn wait_node_ready(
     .await
 }
 
+/// Whether the node runs an etcd member: K3s and RKE2 label such a node
+/// `node-role.kubernetes.io/etcd=true`.
+pub(crate) fn etcd_member(node: &Node) -> bool {
+    node.metadata
+        .labels
+        .as_ref()
+        .and_then(|labels| labels.get("node-role.kubernetes.io/etcd"))
+        .is_some_and(|value| value == "true")
+}
+
 /// Whether the node reports Ready, with a heartbeat at or after `since` (seconds since the Unix
 /// epoch) when given.
 pub(crate) fn ready_since(node: &Node, since: Option<i64>) -> bool {

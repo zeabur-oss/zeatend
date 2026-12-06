@@ -148,6 +148,7 @@ mod tests {
             tls_san,
             tuning: tuning(),
             own_network: false,
+            cluster_init: false,
             disable: Vec::new(),
             api_server: authentication::ApiServer::default(),
         }

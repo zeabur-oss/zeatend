@@ -116,7 +116,7 @@ Zeatend doesn't move the nodes of an installed cluster from one network to anoth
 <Steps>
 <Step>
 
-### Move the K3s server
+### Move a K3s server on SQLite
 
 Add `network.interface` to `/etc/zeatend/config.yaml` on the server and run `sudo zeatend plan`, then `sudo zeatend apply`. Zeatend writes `config.yaml.d/20-node-ip.yaml` again and restarts K3s. Check the new address in the `INTERNAL-IP` column:
 
@@ -134,9 +134,9 @@ On each worker, add `network.interface` and set `join.server` to the server's ne
 </Step>
 <Step>
 
-### Replace RKE2 servers
+### Replace servers on etcd
 
-An RKE2 server is also an etcd member, and Zeatend doesn't move an etcd member to a new address. Replace the servers one at a time instead: add a new server with `network.interface`, wait until it's `Ready`, then [remove an old one](add-nodes.mdx#remove-a-node). Keep three servers or more while you do this, so etcd keeps a majority. Move RKE2 workers as on K3s.
+Every RKE2 server, and every K3s server of a cluster on etcd, is also an etcd member, and Zeatend doesn't move an etcd member to a new address. Replace the servers one at a time instead: add a new server with `network.interface`, wait until it's `Ready`, then [remove an old one](add-nodes.mdx#remove-a-node). Keep three servers or more while you do this, so etcd keeps a majority. Move their workers as above.
 
 </Step>
 </Steps>

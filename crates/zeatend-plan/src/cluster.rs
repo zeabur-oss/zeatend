@@ -1,9 +1,10 @@
 //! The Kubernetes distributions: `KubeSolo`, K3s and RKE2, and the host files K3s and RKE2 share.
 //!
 //! RKE2's server is K3s's, so both read the same keys from `/etc/rancher/<name>/config.yaml`, then
-//! `config.yaml.d/*.yaml` in name order. K3s is one process with `SQLite`: it takes workers but no
-//! second server. RKE2 runs the control plane as static pods with etcd, and three servers keep it
-//! up when one fails. K3s runs its packaged flannel VXLAN and the kube-router policy controller;
+//! `config.yaml.d/*.yaml` in name order. K3s is one process with `SQLite`, or with embedded etcd
+//! when the first server sets `cluster-init`; then more servers can join. RKE2 runs the control
+//! plane as static pods with etcd. With etcd, three servers keep the control plane up when one
+//! fails. K3s runs its packaged flannel VXLAN and the kube-router policy controller;
 //! RKE2 brings Canal, Calico's policy engine on flannel. `KubeSolo` is one node with no workers,
 //! for hosts with little memory.
 
@@ -32,8 +33,8 @@ pub enum Distribution {
     /// `KubeSolo`: one node and no workers, for a host with little memory.
     #[serde(rename = "kubesolo")]
     KubeSolo,
-    /// K3s, hardened like RKE2's `cis` profile, with flannel VXLAN and kube-router. One server
-    /// and any number of workers.
+    /// K3s, hardened like RKE2's `cis` profile, with flannel VXLAN and kube-router. Workers, and
+    /// more servers when the first one runs etcd.
     #[default]
     K3s,
     /// RKE2 with its `cis` profile and Canal. Servers and workers.
@@ -466,12 +467,6 @@ impl Rancher {
             Self::K3s => ports::API_SERVER,
             Self::Rke2 => ports::SUPERVISOR,
         }
-    }
-
-    /// Whether another server can join, for a control plane that survives losing one.
-    #[must_use]
-    pub const fn takes_servers(self) -> bool {
-        matches!(self, Self::Rke2)
     }
 
     /// The memory the kubelet keeps from pods on an RKE2 server for RKE2 (`kube-reserved`).
@@ -1021,6 +1016,8 @@ pub struct Options {
     /// K3s only: an earlier install turned flannel off for a network plugin of its own, which
     /// zeatend keeps.
     pub own_network: bool,
+    /// K3s only: the first server starts embedded etcd (`cluster-init`) instead of `SQLite`.
+    pub cluster_init: bool,
     /// Packaged components that the configuration turns off.
     pub disable: Vec<Component>,
     /// The JWT issuers the API server trusts.
@@ -1035,6 +1032,8 @@ pub(crate) struct RancherConfig {
     pub(crate) server: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) token_file: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cluster_init: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) node_name: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1459,6 +1458,7 @@ mod tests {
                 tls_san: Vec::new(),
                 tuning,
                 own_network: false,
+                cluster_init: false,
                 disable: Vec::new(),
                 api_server: ApiServer::default(),
             };
@@ -1490,6 +1490,7 @@ mod tests {
                 tls_san: Vec::new(),
                 tuning,
                 own_network: false,
+                cluster_init: false,
                 disable: Vec::new(),
                 api_server: ApiServer::default(),
             };
@@ -1887,6 +1888,7 @@ mod tests {
                     tls_san: Vec::new(),
                     tuning: HostTuning::new(rancher.into(), MemoryPreset::Medium),
                     own_network: false,
+                    cluster_init: false,
                     disable: Vec::new(),
                     api_server,
                 };

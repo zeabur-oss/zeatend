@@ -7,7 +7,7 @@ description: 在集群服务器上运行 zeatend node add，在新服务器上�
 
 | 发行版 | 可以添加的节点 |
 | --- | --- |
-| K3s | 工作节点。Zeatend 安装的 K3s 只有一台服务器节点。 |
+| K3s | 工作节点。第一台服务器改用 etcd 后，也可以通过 `--role server` 添加服务器节点，详见[添加 K3s 服务器节点](#添加-k3s-服务器节点)。 |
 | RKE2 | 工作节点，以及通过 `--role server` 添加的服务器节点。 |
 | KubeSolo | 无法添加。KubeSolo 只运行一个节点。 |
 
@@ -29,7 +29,7 @@ description: 在集群服务器上运行 zeatend node add，在新服务器上�
   | --- | --- | --- |
   | 连接服务器节点 | TCP 6443 | TCP 9345 和 6443 |
   | 所有节点之间 | TCP 10250、UDP 8472（flannel VXLAN） | TCP 10250 和 9099、UDP 8472（Canal VXLAN） |
-  | 服务器节点之间 | 无 | TCP 2379 到 2381 |
+  | 服务器节点之间 | TCP 2379 和 2380 | TCP 2379 到 2381 |
 
   不要向互联网开放 UDP 8472。如果节点间无法通过这个端口通信，不同节点上的副本就无法互相连接。
 
@@ -44,7 +44,7 @@ description: 在集群服务器上运行 zeatend node add，在新服务器上�
 sudo zeatend node add
 ```
 
-使用 RKE2 时，添加 `--role server` 可以加入服务器节点，而非工作节点。新服务器会通过当前节点的 `InternalIP` 连接；要使用其他地址，添加 `--address <address>`。
+添加 `--role server` 可以加入服务器节点，而非工作节点。新服务器会通过当前节点的 `InternalIP` 连接；要使用其他地址，添加 `--address <address>`。
 
 输出如下，其中的命令要在新服务器上运行：
 
@@ -80,7 +80,7 @@ When the node is Ready, here:
 
 配置会开启 `storage.longhorn`：加入新节点后集群就有多个节点，Zeabur 目录这时会推荐 [Longhorn](../reference/configuration.mdx#longhorn)。如果当前服务器的配置没有开启它，输出还会让你在这台开启并运行 `zeatend apply`，让这台也准备好。
 
-RKE2 服务器节点获取的是集群的服务器令牌，没有有效期，能用于加入服务器节点和工作节点。由于每台服务器节点都会运行 API 服务器并部署内置组件，配置还会复制当前服务器的 `disable` 列表和 `apiServer` 设置。不要将输出放到聊天或工单中。
+添加服务器节点时获取的是集群的服务器令牌，没有有效期，能用于加入服务器节点和工作节点。由于每台服务器节点都会运行 API 服务器并部署内置组件，配置还会复制当前服务器的 `disable` 列表和 `apiServer` 设置。不要将输出放到聊天或工单中。
 
 </Step>
 <Step>
@@ -140,14 +140,26 @@ sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s
 sudo /usr/local/bin/k3s token delete abcdef
 ```
 
-使用 RKE2 时，命令使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。RKE2 服务器节点的服务器令牌无法通过这种方式撤销。
+使用 RKE2 时，命令使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。服务器令牌无法通过这种方式撤销。
 
 保留新服务器上的 `/etc/zeatend/config.yaml`，升级时 `zeatend apply` 还会读取这个文件。文件中的令牌撤销后，就无法再用于加入节点。
 
 </Step>
 </Steps>
 
-## RKE2 需要多少台服务器节点
+## 添加 K3s 服务器节点
+
+Zeatend 安装的 K3s 服务器把集群数据存在 SQLite 中，而其他服务器只能加入使用[内嵌 etcd](https://docs.k3s.io/datastore/ha-embedded) 的集群。在 SQLite 上运行 `zeatend node add --role server` 会停止并说明原因。要把数据迁移到 etcd，在第一台服务器的 `/etc/zeatend/config.yaml` 中加上这一行，再运行 `sudo zeatend apply`：
+
+```yaml
+clusterInit: true
+```
+
+`apply` 会重启 K3s，K3s 启动时把数据从 SQLite 迁移到 etcd，Kubernetes API 会短暂没有响应。这一步无法撤销，请先[备份](maintain.mdx#备份)数据。新集群也可以在第一次安装时就设置 `clusterInit: true`。旧版 Zeatend 用自己的网络插件安装的集群（`/etc/rancher/k3s/config.yaml` 中有 `flannel-backend: none`）只能添加工作节点，因为加入的服务器会运行 K3s 自带的 flannel。
+
+然后按上面的步骤添加服务器节点。每台新服务器都通过运行 `zeatend node add` 的那台服务器加入 etcd。所有服务器的 `disable` 和 `apiServer` 必须相同，`zeatend node add` 会把它们打印出来。如果客户端通过 DNS 名称连接 API 服务器，请在每台服务器的 `host.tlsSan` 中加上这个名称。
+
+## 需要多少台服务器节点
 
 etcd 需要多数服务器节点正常运行。集群有三台服务器节点时，一台停止运行后，集群仍可继续运行。如果只有两台，任意一台停止运行都会导致集群停止，所以应添加第三台。
 

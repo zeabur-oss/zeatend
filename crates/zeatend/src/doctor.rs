@@ -240,6 +240,9 @@ async fn cluster(node: Node) -> Vec<Finding> {
                 }
             }));
             found.extend(reserves(&nodes, node.distribution));
+            if admin {
+                found.extend(etcd(&nodes));
+            }
         }
         Err(error) => found.push(Finding::NodesUnknown {
             reason: error.to_string(),
@@ -317,6 +320,28 @@ fn readiness(nodes: &[v1::Node], command: impl Fn(&str) -> String) -> Finding {
     Finding::NodesNotReady {
         command: command(names.first().map_or("", String::as_str)),
         names,
+    }
+}
+
+/// Whether etcd keeps a majority when a member goes down, from the nodes that run one. A member
+/// runs in the server process on K3s and in a static pod on RKE2, so a node that is not Ready
+/// counts as a member down. Nothing to say with one member or none (`SQLite`).
+fn etcd(nodes: &[v1::Node]) -> Option<Finding> {
+    let members: Vec<&v1::Node> = nodes.iter().filter(|n| join::etcd_member(n)).collect();
+    let down: Vec<String> = members
+        .iter()
+        .filter(|n| !join::ready_since(n, None))
+        .map(|n| name(n))
+        .collect();
+    let names = || members.iter().map(|n| name(n)).collect::<Vec<_>>();
+    match members.len() {
+        0 | 1 => None,
+        count if !down.is_empty() => Some(Finding::EtcdDown {
+            down,
+            members: count,
+        }),
+        2 => Some(Finding::EtcdTwo { members: names() }),
+        _ => Some(Finding::EtcdReady { members: names() }),
     }
 }
 
@@ -465,6 +490,47 @@ mod tests {
 
     fn typed(value: serde_json::Value) -> v1::Node {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn etcd_is_read_from_the_nodes_that_run_a_member() {
+        let server = |name: &str, ready: &str| {
+            typed(json!({
+                "metadata": {"name": name, "labels": {"node-role.kubernetes.io/etcd": "true"}},
+                "status": {"conditions": [{"type": "Ready", "status": ready}]},
+            }))
+        };
+        let worker = node("w", "False", "", "");
+        let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(etcd(&[server("a", "True"), worker.clone()]), None);
+        assert_eq!(
+            etcd(&[server("a", "True"), server("b", "True")]),
+            Some(Finding::EtcdTwo {
+                members: names(&["a", "b"])
+            })
+        );
+        assert_eq!(
+            etcd(&[
+                server("a", "True"),
+                server("b", "True"),
+                server("c", "True"),
+                worker
+            ]),
+            Some(Finding::EtcdReady {
+                members: names(&["a", "b", "c"])
+            })
+        );
+        assert_eq!(
+            etcd(&[
+                server("a", "True"),
+                server("b", "Unknown"),
+                server("c", "True")
+            ]),
+            Some(Finding::EtcdDown {
+                down: names(&["b"]),
+                members: 3
+            })
+        );
     }
 
     #[test]

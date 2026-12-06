@@ -1,7 +1,7 @@
 //! Traditional Chinese, as written in Taiwan.
 
 use zeatend_plan::cluster::{Distribution, PortUse};
-use zeatend_plan::finding::{Finding, Status, Topic};
+use zeatend_plan::finding::{Finding, Status, Topic, etcd_quorum};
 use zeatend_plan::longhorn::{MODULES_FILE, MULTIPATH_FILE, Need};
 use zeatend_plan::precondition::Stale;
 use zeatend_plan::record::ZEATEND_VERSION;
@@ -474,6 +474,14 @@ fn finding(finding: &Finding) -> String {
         Finding::NodesNone { unit } => format!(
             "叢集沒有任何節點，用 `sudo journalctl -u {unit} -n 100` 查看 kubelet 為什麼沒有註冊"
         ),
+        Finding::EtcdReady { members } => {
+            let spare = members.len() - etcd_quorum(members.len());
+            format!("etcd 在 {} 上執行，{}已就緒，其中 {spare} 台停機時控制平面仍會運作", and_list(members), all(members))
+        }
+        Finding::EtcdTwo { members } => format!("etcd 只在 {} 兩台 server 上執行，任何一台停機控制平面就會停止。用 `zeatend node add --role server` 加第三台 server。", and_list(members)),
+        Finding::EtcdDown { down, members } => {
+            format!("{} 尚未就緒。etcd 的 {members} 個成員中至少要有 {} 個在執行，少於這個數目控制平面就會停止", and_list(down), etcd_quorum(*members))
+        }
         Finding::NodesUnknown { reason } => format!("無法讀取節點：{reason}"),
         Finding::ReservesSet { names } => format!(
             "{} 的 kubelet {}替系統保留了足夠的記憶體",

@@ -116,7 +116,7 @@ Zeatend 不會把已安裝叢集的節點從一個網路移到另一個網路。
 <Steps>
 <Step>
 
-### 移動 K3s 伺服器
+### 移動使用 SQLite 的 K3s 伺服器
 
 在伺服器的 `/etc/zeatend/config.yaml` 加上 `network.interface`，先執行 `sudo zeatend plan`，再執行 `sudo zeatend apply`。Zeatend 會重新寫入 `config.yaml.d/20-node-ip.yaml` 並重新啟動 K3s。在 `INTERNAL-IP` 欄確認新的位址：
 
@@ -134,9 +134,9 @@ sudo kubectl get nodes -o wide
 </Step>
 <Step>
 
-### 更換 RKE2 伺服器
+### 更換使用 etcd 的伺服器
 
-RKE2 伺服器同時是 etcd 成員，而 Zeatend 不會把 etcd 成員移到新的位址。所以要一次更換一台伺服器：加入一台設定了 `network.interface` 的新伺服器，等它進入 `Ready` 狀態，再[移除一台舊伺服器](add-nodes.mdx)。更換期間保持至少三台伺服器，etcd 才能維持多數。RKE2 的工作節點和 K3s 一樣移動即可。
+每台 RKE2 伺服器，以及使用 etcd 的 K3s 叢集中的每台伺服器，同時也是 etcd 成員，而 Zeatend 不會把 etcd 成員移到新的位址。所以要一次更換一台伺服器：加入一台設定了 `network.interface` 的新伺服器，等它進入 `Ready` 狀態，再[移除一台舊伺服器](add-nodes.mdx)。更換期間保持至少三台伺服器，etcd 才能維持多數。這些叢集的工作節點照上面的方式移動即可。
 
 </Step>
 </Steps>
