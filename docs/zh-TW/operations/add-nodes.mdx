@@ -80,7 +80,7 @@ When the node is Ready, here:
 
 設定檔會開啟 `storage.longhorn`：加入新節點後叢集就有多個節點，Zeabur 型錄這時會推薦 [Longhorn](../reference/configuration.mdx#longhorn)。如果這台伺服器的設定檔沒有開啟它，輸出也會請你在這台開啟並執行 `zeatend apply`，讓這台也準備好。
 
-RKE2 伺服器拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把輸出貼到聊天室或工單。
+新增伺服器時拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把輸出貼到聊天室或工單。
 
 </Step>
 <Step>
@@ -140,7 +140,7 @@ sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s
 sudo /usr/local/bin/k3s token delete abcdef
 ```
 
-在 RKE2 上，指令會使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。RKE2 伺服器的伺服器權杖無法用這種方式撤銷。
+在 RKE2 上，指令會使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。伺服器權杖無法用這種方式撤銷。
 
 保留新伺服器上的 `/etc/zeatend/config.yaml`：升級時，`zeatend apply` 會再次讀取這個檔案。檔案內已撤銷的權杖無法再用來加入節點。
 

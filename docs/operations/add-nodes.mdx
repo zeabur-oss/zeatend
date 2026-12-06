@@ -80,7 +80,7 @@ A worker's token joins workers for one hour. Change that with `--ttl`, such as `
 
 The configuration turns on `storage.longhorn`, because the new node makes the cluster multi-node and the Zeabur catalog then recommends [Longhorn](../reference/configuration.mdx#longhorn). When this server's configuration doesn't turn it on, the output also tells you to turn it on here and run `zeatend apply`, so this server is prepared too.
 
-An RKE2 server gets the cluster's server token instead, which doesn't expire and joins servers and workers. Its configuration also copies this server's `disable` list and `apiServer` settings, because every server runs an API server and deploys the packaged components. Keep the output out of chats and tickets.
+A server gets the cluster's server token instead, which doesn't expire and joins servers and workers. Its configuration also copies this server's `disable` list and `apiServer` settings, because every server runs an API server and deploys the packaged components. Keep the output out of chats and tickets.
 
 </Step>
 <Step>
@@ -140,7 +140,7 @@ The second revokes the worker's token. Replace `abcdef` with the token ID it pri
 sudo /usr/local/bin/k3s token delete abcdef
 ```
 
-On RKE2, the commands use `/var/lib/rancher/rke2/bin/kubectl`, `/etc/rancher/rke2/rke2.yaml` and `rke2 token delete`. The server token of an RKE2 server can't be revoked this way.
+On RKE2, the commands use `/var/lib/rancher/rke2/bin/kubectl`, `/etc/rancher/rke2/rke2.yaml` and `rke2 token delete`. A server token can't be revoked this way.
 
 Keep `/etc/zeatend/config.yaml` on the new server: `zeatend apply` reads it again when you upgrade. A revoked token in it joins nothing.
 

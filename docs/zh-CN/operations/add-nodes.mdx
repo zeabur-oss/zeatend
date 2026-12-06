@@ -80,7 +80,7 @@ When the node is Ready, here:
 
 配置会开启 `storage.longhorn`：加入新节点后集群就有多个节点，Zeabur 目录这时会推荐 [Longhorn](../reference/configuration.mdx#longhorn)。如果当前服务器的配置没有开启它，输出还会让你在这台开启并运行 `zeatend apply`，让这台也准备好。
 
-RKE2 服务器节点获取的是集群的服务器令牌，没有有效期，能用于加入服务器节点和工作节点。由于每台服务器节点都会运行 API 服务器并部署内置组件，配置还会复制当前服务器的 `disable` 列表和 `apiServer` 设置。不要将输出放到聊天或工单中。
+添加服务器节点时获取的是集群的服务器令牌，没有有效期，能用于加入服务器节点和工作节点。由于每台服务器节点都会运行 API 服务器并部署内置组件，配置还会复制当前服务器的 `disable` 列表和 `apiServer` 设置。不要将输出放到聊天或工单中。
 
 </Step>
 <Step>
@@ -140,7 +140,7 @@ sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s
 sudo /usr/local/bin/k3s token delete abcdef
 ```
 
-使用 RKE2 时，命令使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。RKE2 服务器节点的服务器令牌无法通过这种方式撤销。
+使用 RKE2 时，命令使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。服务器令牌无法通过这种方式撤销。
 
 保留新服务器上的 `/etc/zeatend/config.yaml`，升级时 `zeatend apply` 还会读取这个文件。文件中的令牌撤销后，就无法再用于加入节点。
 
