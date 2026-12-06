@@ -12,22 +12,22 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "正在检查主机",
-    apply_stops: "修复失败的项目之前，apply 不会继续运行。",
-    host_not_ready: "主机还没准备好，修复失败的项目后再运行一次 apply",
+    apply_stops: "修复失败的项目后，apply 才会继续运行。",
+    host_not_ready: "主机尚未就绪，请修复失败的项目，再运行一次 apply",
     not_plan: |path, reason| {
         format!(
-            "没有做任何更改：{path} 不是这个版本的 zeatend 输出的计划（{reason}），请重新运行 \
-             `zeatend plan --json`，检查新的计划"
+            "未做任何更改：{path} 不是此版本 zeatend 生成的计划（{reason}）。请重新运行 \
+             `zeatend plan --json`，并检查新的计划"
         )
     },
     stale,
-    doctor_needs_root: "用 root 身份运行 doctor（加上 sudo），检查需要读取集群的文件和凭据",
+    doctor_needs_root: "doctor 需要读取集群的文件和凭据，请以 root 身份运行（加上 sudo）",
     no_config_installer,
     no_config_defaults,
     following_unit,
     started_unit,
     telemetry_on: "zeatend 会发送版本、发行版和安装是否成功，帮助改进 Zeatend。加上 \
-                   --no-telemetry 或设置 DO_NOT_TRACK=1 即可关闭。会发送什么：\
+                   --no-telemetry 或设置 DO_NOT_TRACK=1 即可关闭。发送的内容见：\
                    https://oss.zeabur.com/zh-CN/docs/zeatend/reference/telemetry/",
     starting_unit,
     restarting_unit,
@@ -62,64 +62,64 @@ const SCREENS: Screens = Screens {
         Key::Close => "关闭",
     },
 
-    server_title: "这台服务器",
+    server_title: "服务器信息",
     host_name: "主机名",
     system: "系统",
     cpu: "CPU",
     memory: "内存",
     addresses: "地址",
-    cpus: |n| format!("{n} 核 CPU"),
+    cpus: |n| format!("{n} 个核心"),
     private_address: |address| format!("{address}（内网）"),
-    no_address: "没有",
-    distribution_title: "要安装哪种 Kubernetes",
+    no_address: "无",
+    distribution_title: "选择要安装的 Kubernetes",
     distribution_about: |distribution| match distribution {
-        Distribution::KubeSolo => "只有一个节点，最省资源，不能加入工作节点。",
-        Distribution::K3s => "轻量，参照 RKE2 的 CIS 配置加固，以后可以加入工作节点。",
+        Distribution::KubeSolo => "单节点，资源占用最少，无法加入工作节点。",
+        Distribution::K3s => "轻量，参照 RKE2 的 CIS 配置加固，以后可加入工作节点。",
         Distribution::Rke2 => "使用 RKE2 的 CIS 配置，适合三台服务器组成的控制平面。",
     },
     checks_title: "主机检查",
     checks_summary: |failed, warned| match (failed, warned) {
         (0, 0) => "全部通过".to_owned(),
-        (0, w) => format!("{w} 项要注意"),
+        (0, w) => format!("{w} 项警告"),
         (f, 0) => format!("{f} 项失败"),
-        (f, w) => format!("{f} 项失败，{w} 项要注意"),
+        (f, w) => format!("{f} 项失败，{w} 项警告"),
     },
-    checks_stop: "修复失败的项目，再运行一次 sudo zeatend。",
+    checks_stop: "修复失败的项目后，再运行一次 sudo zeatend。",
 
-    access_title: "你的电脑怎么连到集群",
-    access_private: "这台服务器只有内网地址。你的电脑用哪个地址连到它？",
-    access_public: "你的电脑用这个地址连到 API 服务器。如果用的是别的地址，请修改。",
+    access_title: "你的电脑如何连接到集群",
+    access_private: "此服务器只有内网地址。你的电脑要用哪个地址连接？",
+    access_public: "你的电脑会用此地址连接到 API 服务器。如果要用其他地址，请修改。",
     field_address: "地址",
-    field_address_hint: "API 服务器的证书会包含这个地址，kubectl 才能连接。",
-    field_name: "DNS 名称（可不填）",
-    field_name_hint: "指向这台服务器的名称，证书也会包含它。",
-    field_node: "节点名称（可不填）",
-    field_node_hint: |name| format!("不填的话，节点名称是 {name}。"),
+    field_address_hint: "API 服务器的证书会包含此地址，kubectl 才能连接。",
+    field_name: "DNS 名称（选填）",
+    field_name_hint: "指向此服务器的名称，也会加入证书。",
+    field_node: "节点名称（选填）",
+    field_node_hint: |name| format!("留空时，节点名称为 {name}。"),
     bad_address: "请输入 IP 地址，例如 203.0.113.7。",
     bad_name: "请输入 DNS 名称，例如 k8s.example.com。",
-    bad_node: "请用小写英文字母、数字、- 和 .，开头和结尾要是字母或数字。",
+    bad_node: "请使用小写英文字母、数字、- 和 .，并以字母或数字开头和结尾。",
 
     review_title: "安装前确认",
     review_release: "Kubernetes",
     review_address: "地址",
     review_name: "DNS 名称",
-    review_no_name: "没有填，kubectl 用地址连接",
+    review_no_name: "未填写，kubectl 会用地址连接",
     review_node: "节点名称",
     review_config: "配置文件",
-    review_next: "接下来会做什么",
-    next_write: |path| format!("zeatend 把这些选择写入 {path}。"),
-    next_update: |path| format!("zeatend 把这些选择保存到 {path}，其他配置不变。"),
-    next_unit: "安装在 systemd 单元中运行，SSH 连接断开也会继续。",
-    next_follow: "再运行一次 sudo zeatend 就能继续查看进度。",
-    next_telemetry: "安装时会发送版本、发行版和安装是否成功，帮助改进 Zeatend。要关闭，\
-                     先退出，再运行 sudo zeatend --no-telemetry。",
+    review_next: "接下来的步骤",
+    next_write: |path| format!("zeatend 会将这些选择写入 {path}。"),
+    next_update: |path| format!("zeatend 会将这些选择保存到 {path}，其他配置保持不变。"),
+    next_unit: "安装会在 systemd 单元中运行，SSH 连接断开也会继续。",
+    next_follow: "再次运行 sudo zeatend 即可查看进度。",
+    next_telemetry: "安装时会发送版本、发行版和安装是否成功，帮助改进 Zeatend。如需关闭，\
+                     请先退出，再运行 sudo zeatend --no-telemetry。",
 
     install_title: "正在安装",
     install_unit: |unit| format!("在 {unit} 中运行"),
     install_elapsed: |time| format!("已用时 {time}"),
     install_starting: "正在开始安装",
-    install_done: "集群已经可以使用。",
-    install_failed: "安装停止了。",
+    install_done: "集群已就绪。",
+    install_failed: "安装已停止。",
     duration: |minutes, seconds| {
         if minutes == 0 {
             format!("{seconds} 秒")
@@ -129,46 +129,46 @@ const SCREENS: Screens = Screens {
     },
     log_title: "日志",
     result_title: "接下来",
-    result_more: "按 Enter 关闭界面后，终端会打印出完整内容。",
+    result_more: "按 Enter 关闭界面后，终端会输出完整内容。",
 
     language_title: "语言",
-    language_hint: "选了马上切换。",
-    language_needs_utf8: "终端需要支持 UTF-8",
+    language_hint: "选择后立即切换。",
+    language_needs_utf8: "终端需支持 UTF-8",
 
-    reading_host: "正在读取这台主机的信息",
-    left: |unit| format!("安装会在 {unit} 中继续。运行 `sudo zeatend` 可以再次查看进度。"),
-    no_terminal: "zeatend 要在终端中打开界面。没有终端的话，请写好 \
+    reading_host: "正在读取主机信息",
+    left: |unit| format!("安装会在 {unit} 中继续。运行 `sudo zeatend` 即可再次查看进度。"),
+    no_terminal: "zeatend 需要在终端中打开界面。如果没有终端，请先编写 \
                   /etc/zeatend/config.yaml，再运行：\n  sudo zeatend plan\n  sudo zeatend apply",
-    needs_root: "用 root 身份运行 zeatend：sudo zeatend",
-    needs_systemd: "这台主机没有使用 systemd，无法打开界面。请写好 /etc/zeatend/config.yaml，\
+    needs_root: "请以 root 身份运行 zeatend：sudo zeatend",
+    needs_systemd: "此主机未使用 systemd，无法打开界面。请先编写 /etc/zeatend/config.yaml，\
                     再运行 sudo zeatend apply --foreground",
-    joins: |path| format!("{path} 会让这台主机加入集群，请运行 sudo zeatend apply"),
+    joins: |path| format!("{path} 会将此主机加入集群，请运行 sudo zeatend apply"),
 };
 
 const DONE: &str = "完成";
 
 fn no_config_installer(config: &str, installer: &str) -> String {
-    format!("找不到配置文件 {config}，改用 zeabur-installer 写在 {installer} 的发行版和主机设置。")
+    format!("找不到配置文件 {config}，改用 zeabur-installer 写入 {installer} 的发行版和主机设置。")
 }
 
 fn no_config_defaults(config: &str) -> String {
-    format!("找不到配置文件 {config}，改用默认值：在这台主机上安装 K3s。")
+    format!("找不到配置文件 {config}，改用默认值：在此主机上安装 K3s。")
 }
 
 fn following_unit(unit: &str) -> String {
-    format!("{unit} 已经在安装，接着显示它的进度。")
+    format!("{unit} 正在执行安装，下面显示安装进度。")
 }
 
 fn started_unit(unit: &str) -> String {
-    format!("安装在 {unit} 里运行。这个会话结束后，运行 `sudo zeatend apply` 就能再看到进度。")
+    format!("安装在 {unit} 中运行。此会话结束后，运行 `sudo zeatend apply` 即可再次查看进度。")
 }
 
 fn starting_unit(unit: &str) -> String {
-    format!("正在启动 {unit}，第一次启动要几分钟")
+    format!("正在启动 {unit}，首次启动需要几分钟")
 }
 
 fn restarting_unit(unit: &str) -> String {
-    format!("正在重启 {unit}，应用新的配置")
+    format!("正在重启 {unit} 以应用新的配置")
 }
 
 fn restarting_canal(iface: &str) -> String {
@@ -177,7 +177,7 @@ fn restarting_canal(iface: &str) -> String {
     } else {
         iface
     };
-    format!("正在逐个重启每个节点的 Canal，改走 {iface}")
+    format!("正在逐个重启每个节点的 Canal，改用 {iface}")
 }
 
 fn waiting_for_node(node: &str) -> String {
@@ -187,7 +187,7 @@ fn waiting_for_node(node: &str) -> String {
 const fn step(step: Step) -> &'static str {
     match step {
         Step::CheckHost => "正在检查主机",
-        Step::PrepareLonghorn => "正在为 Longhorn 准备这个节点",
+        Step::PrepareLonghorn => "正在为 Longhorn 准备此节点",
         Step::Download => "正在下载发行版",
         Step::WriteFiles => "正在写入配置文件",
         Step::PrepareHost => "正在准备主机",
@@ -195,7 +195,7 @@ const fn step(step: Step) -> &'static str {
         Step::StartService => "正在启动服务",
         Step::WaitReady => "正在等待节点就绪",
         Step::WaitRemoved => "正在等待已关闭的组件移除完毕",
-        Step::ProtectCertificates => "正在把证书改为仅 root 可读",
+        Step::ProtectCertificates => "正在将证书设为仅 root 可读",
         Step::WaitAddons => "正在等待 CoreDNS 和 local-path 存储启动",
         Step::WriteRecord => "正在写入安装记录",
         Step::WriteKubeconfig => "正在写入 kubeconfig",
@@ -209,21 +209,21 @@ fn ready(r: &Ready<'_>) -> String {
         format!("  sed -i.bak 's#{from}#{to}#' ~/.kube/{node}.yaml\n")
     });
     let mut text = format!(
-        "{} 已经在 {node} 上运行。\n\n在这台服务器上列出节点：\n  {} get nodes -o wide\n\n\
-         在你自己的电脑上使用这个集群：\n  \
+        "{} 已在 {node} 上运行。\n\n在此服务器上列出节点：\n  {} get nodes -o wide\n\n\
+         在你的电脑上使用此集群：\n  \
          mkdir -p ~/.kube\n  (umask 077; ssh <用户名>@{host} sudo cat {} > ~/.kube/{node}.yaml)\n{sed}  KUBECONFIG=~/.kube/{node}.yaml kubectl get nodes\n\n\
-         拿到这个文件的人就是集群管理员，要像 SSH 密钥一样保管好。",
+         持有此文件的人即拥有集群管理员权限，请像 SSH 密钥一样妥善保管。",
         r.cluster, r.kubectl, r.kubeconfig
     );
     if r.rewrite.is_none() {
         text.push_str(
-            "如果你的电脑要用其他地址连到服务器，改掉文件里的 `server:`，并把这个地址加进 \
+            "如果你的电脑要用其他地址连接到服务器，请修改文件中的 `server:`，并将该地址加入 \
              host.tlsSan。",
         );
     }
     if r.add_nodes {
         text.push_str(
-            "\n\n要加入节点，在这台服务器上运行 `sudo zeatend node add`，它会打印出新主机要运行的命令。",
+            "\n\n如需加入节点，请在此服务器上运行 `sudo zeatend node add`，它会输出需要在新主机上运行的命令。",
         );
     }
     text
@@ -236,7 +236,7 @@ fn joined(j: &Joined<'_>) -> String {
         "工作节点"
     };
     format!(
-        "{} 已经作为{role}加入集群。在服务器上列出节点：\n  {} get nodes -o wide",
+        "{} 已作为{role}加入集群。在服务器上列出节点：\n  {} get nodes -o wide",
         j.node, j.kubectl
     )
 }
@@ -244,24 +244,23 @@ fn joined(j: &Joined<'_>) -> String {
 fn stale(stale: &Stale) -> String {
     let why = match stale {
         Stale::Writes => {
-            "配置文件、这台主机或 zeatend 发生了变化，现在 apply 要做的事和文件里的计划不一样"
-                .to_owned()
+            "配置文件、此主机或 zeatend 已发生变化，文件中的计划已不符合当前状态".to_owned()
         }
-        Stale::File(path) => format!("生成计划之后，{path} 被改过了"),
+        Stale::File(path) => format!("生成计划后，{path} 已发生变化"),
         Stale::Release { reviewed, now } => format!(
-            "生成计划时安装的版本是 {}，现在是 {}",
-            reviewed.as_deref().unwrap_or("（没有）"),
-            now.as_deref().unwrap_or("（没有）")
+            "生成计划时已安装的版本为 {}，现在为 {}",
+            reviewed.as_deref().unwrap_or("（无）"),
+            now.as_deref().unwrap_or("（无）")
         ),
-        Stale::Record => "生成计划之后，安装记录发生了变化".to_owned(),
+        Stale::Record => "生成计划后，安装记录已发生变化".to_owned(),
     };
-    format!("没有做任何更改：{why}。请重新运行 `zeatend plan --json`，看过新的计划再应用。")
+    format!("未做任何更改：{why}。请重新运行 `zeatend plan --json`，检查新的计划后再应用。")
 }
 
 const fn status(status: Status) -> &'static str {
     match status {
         Status::Pass => "通过",
-        Status::Warn => "注意",
+        Status::Warn => "警告",
         Status::Fail => "失败",
     }
 }
@@ -310,7 +309,7 @@ fn need(need: &Need) -> String {
         }
         Need::ModulesFile => format!("开机时加载模块的 {MODULES_FILE}"),
         Need::Module { module } => format!("{module} 模块"),
-        Need::Iscsid => "已启用并在运行的 iscsid".to_owned(),
+        Need::Iscsid => "已启用且正在运行的 iscsid".to_owned(),
         Need::MultipathBlacklist => format!("让 multipathd 避开 Longhorn 磁盘的 {MULTIPATH_FILE}"),
     }
 }
@@ -326,13 +325,13 @@ fn and_list(items: &[String]) -> String {
 fn finding(finding: &Finding) -> String {
     match finding {
         Finding::RootOk => "以 root 身份运行".to_owned(),
-        Finding::RootNo => "用 root 身份运行 apply（加上 sudo）".to_owned(),
+        Finding::RootNo => "请以 root 身份运行 apply（加上 sudo）".to_owned(),
         Finding::SystemdOk => "init 系统是 systemd".to_owned(),
         Finding::SystemdNo => {
-            "Kubernetes 以 systemd 服务运行，但这台主机没有使用 systemd".to_owned()
+            "Kubernetes 以 systemd 服务运行，但此主机未使用 systemd".to_owned()
         }
         Finding::TimeOk => "时钟已同步".to_owned(),
-        Finding::TimeDrift => "时钟没有同步，时间一偏移，证书和令牌就会失效（运行 \
+        Finding::TimeDrift => "时钟未同步，时间偏移会导致证书和令牌失效（运行 \
                                timedatectl set-ntp true）"
             .to_owned(),
         Finding::TimeUnknown => "无法用 timedatectl 确认时钟是否同步".to_owned(),
@@ -344,14 +343,14 @@ fn finding(finding: &Finding) -> String {
         Finding::CrashNone => "内核没有为 kdump 预留内存".to_owned(),
         Finding::CrashKept { kept_bytes } => format!(
             "内核为 kdump 预留了 {mib} MiB 内存，运行 sudo apt purge kdump-tools && sudo \
-             update-grub 再重启就能释放", mib = to_mib(*kept_bytes)),
+             update-grub 后重启即可释放", mib = to_mib(*kept_bytes)),
         Finding::OthersNone => "没有找到".to_owned(),
         Finding::OthersFound { found } => {
             let named: Vec<String> = found
                 .iter()
                 .map(|l| format!("{} 的 {}", l.distribution, l.path))
                 .collect();
-            format!("找到 {}，如果仍在运行，先卸载", and_list(&named))
+            format!("找到 {}，如果仍在运行，请先卸载", and_list(&named))
         }
         Finding::PortsFree { ports } => {
             let numbers: Vec<String> = ports.iter().map(u16::to_string).collect();
@@ -363,7 +362,7 @@ fn finding(finding: &Finding) -> String {
                 .map(|p| format!("{}（{}）", p.port, port_use(p.purpose)))
                 .collect();
             format!(
-                "已有程序占用 {}，用 `ss -ltnp` 查看是哪个程序",
+                "已有程序占用 {}，运行 `ss -ltnp` 可查看是哪个程序",
                 named.join("、")
             )
         }
@@ -380,7 +379,7 @@ fn finding(finding: &Finding) -> String {
             path,
             roomy_bytes,
         } => format!(
-            "{path} 有 {} GiB 可用空间，有 {roomy_gib} GiB 以上才能为镜像、日志和存储卷预留空间",
+            "{path} 有 {} GiB 可用空间，建议为镜像、日志和存储卷预留 {roomy_gib} GiB 以上",
             gib(*free_bytes), roomy_gib = to_gib(*roomy_bytes)),
         Finding::DiskOk {
             free_bytes,
@@ -399,63 +398,63 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::CryptNo { path } => format!(
             "{path} 不在加密磁盘上，存储卷和数据库都会以未加密的形式保存。大多数 VPS \
-             套餐无法事后加密，要存放敏感数据，就选择服务商会加密磁盘的套餐。"
+             套餐无法事后加密，如需存放敏感数据，请选择服务商会加密磁盘的套餐。"
         ),
         Finding::CryptUnknown { path } => format!("无法判断 {path} 是否加密"),
         Finding::DockerNone => "没有 Docker，iptables 的 FORWARD 策略也不是 DROP".to_owned(),
         Finding::DockerFound { found } => format!(
-            "这台主机上有 Docker（{}），Docker 会把 iptables 的 FORWARD 策略设为 DROP，Pod \
-             就连不上互联网。先停止并卸载 Docker。",
+            "此主机上有 Docker（{}）。Docker 会将 iptables 的 FORWARD 策略设为 DROP，导致 Pod \
+             无法访问互联网。请先停止并卸载 Docker。",
             found.join("、")
         ),
-        Finding::ForwardDrop => "iptables 的 FORWARD 策略是 DROP，Pod 连不上互联网。找出设置这项\
-                                 策略的程序（例如 Docker、ufw）再修改。"
+        Finding::ForwardDrop => "iptables 的 FORWARD 策略是 DROP，Pod 无法访问互联网。请找出设置此\
+                                 策略的程序（例如 Docker、ufw）并修改。"
             .to_owned(),
         Finding::InterfaceOk {
             interface,
             addresses,
         } => format!("节点以 {interface} 上的 {} 注册", and_list(addresses)),
         Finding::InterfaceMissing { interface } => format!(
-            "这台主机没有 {interface} 这个接口。把 network.interface 设为 `ip link` 列出的接口。"
+            "此主机没有 {interface} 接口。请将 network.interface 设为 `ip link` 列出的接口。"
         ),
         Finding::InterfaceNoAddress { interface } => format!(
             "{interface} 没有节点可以注册的地址：没有 IPv4 地址，也没有非临时的 IPv6 地址。\
-             为它配置地址，或把 network.interface 设为其他接口。"
+             请为此接口配置地址，或将 network.interface 设为其他接口。"
         ),
         Finding::InterfaceTailscale { interface, address } => format!(
             "{interface} 是 Tailscale 的接口：{address} 在 100.64.0.0/10 之内。Tailscale 会把 \
-             flannel 的流量送回自己的隧道。移除 network.interface，改用 K3s 的 Tailscale 集成，\
+             flannel 的流量送回自己的隧道。请移除 network.interface，改用 K3s 的 Tailscale 集成，\
              做法见 https://oss.zeabur.com/zh-CN/docs/zeatend/operations/private-network/ 。"
         ),
         Finding::IptablesOk => "iptables-save 能读取主机的规则".to_owned(),
         Finding::IptablesUnreadable { command, error } => format!(
-            "{command} 运行失败（{error}），Calico 和 kube-proxy 读不到规则，无法启动。\
+            "{command} 运行失败（{error}），Calico 和 kube-proxy 无法读取规则，也就无法启动。\
              可能有其他程序写入了 iptables 无法解析的 nftables 规则。如果是 Tailscale，请改用 \
              iptables 模式，做法见 https://oss.zeabur.com/zh-CN/docs/zeatend/operations/private-network/ 。"
         ),
         Finding::LocalhostOk => "/etc/hosts 把 localhost 指向 ::1".to_owned(),
-        Finding::LocalhostIpv4 => "/etc/hosts 没有把 localhost 指向 ::1。节点只有 IPv6 地址时，\
-                                   RKE2 的控制平面和 kube-proxy 只监听 ::1，它们访问 localhost \
+        Finding::LocalhostIpv4 => "/etc/hosts 未将 localhost 指向 ::1。节点只有 IPv6 地址时，\
+                                   RKE2 的控制平面和 kube-proxy 只会监听 ::1，访问 localhost \
                                    的健康检查会失败。请在 ::1 那一行加上 localhost：\
                                    `::1 localhost ip6-localhost ip6-loopback`。"
             .to_owned(),
         Finding::NotInstalled => {
-            "这台主机没有安装 K3s、RKE2 或 KubeSolo，用 `sudo zeatend apply` 安装".to_owned()
+            "此主机未安装 K3s、RKE2 或 KubeSolo，请用 `sudo zeatend apply` 安装".to_owned()
         }
         Finding::DownloadsOk { url } => format!("{url} 可以连接"),
         Finding::DownloadsNo { url, reason } => format!(
-            "{url} 连不上（{reason}），按 \
+            "无法连接到 {url}（{reason}），请按照 \
              https://oss.zeabur.com/zh-CN/docs/zeatend/get-started/without-github/ 在配置文件里设置 proxy.https 代理"
         ),
         Finding::MirrorOk { endpoint } => format!("镜像源 {endpoint} 可以连接"),
         Finding::MirrorNo { endpoint, reason } => {
             format!(
-                "镜像源 {endpoint} 连不上（{reason}），镜像会改从下一个镜像源或镜像仓库本身拉取"
+                "无法连接到镜像源 {endpoint}（{reason}），镜像会改从下一个镜像源或镜像仓库本身拉取"
             )
         }
         Finding::ServiceRunning { unit } => format!("{unit} 正在运行"),
         Finding::ServiceStopped { unit } => format!(
-            "{unit} 没有运行，用 `sudo journalctl -u {unit} -n 100` 查看原因，再用 `sudo \
+            "{unit} 未运行，请用 `sudo journalctl -u {unit} -n 100` 查看原因，再用 `sudo \
              systemctl restart {unit}` 重新启动"
         ),
         Finding::ApiReady => "API 服务器有响应 /readyz".to_owned(),
@@ -464,11 +463,11 @@ fn finding(finding: &Finding) -> String {
         ),
         Finding::RecordOk { writer } => format!("安装记录由 {writer} 写入"),
         Finding::RecordMissing { path } => format!(
-            "{path} 没有安装记录，这个节点不是 zeatend 安装的，或者 apply 没有运行完。运行 `sudo \
+            "{path} 没有安装记录：此节点不是由 zeatend 安装，或 apply 未运行完毕。请运行 `sudo \
              zeatend apply`。"
         ),
         Finding::RecordNewer { zeatend_version } => format!(
-            "安装记录由 zeatend {zeatend_version} 写入，这里的是 zeatend {ZEATEND_VERSION}。改用 \
+            "安装记录由 zeatend {zeatend_version} 写入，当前运行的是 zeatend {ZEATEND_VERSION}。请改用 \
              zeatend {zeatend_version} 或更新的版本。"
         ),
         Finding::NodesReady { names } => format!("{} {}已就绪", and_list(names), all(names)),
@@ -482,9 +481,9 @@ fn finding(finding: &Finding) -> String {
             let spare = members.len() - etcd_quorum(members.len());
             format!("etcd 在 {} 上运行，{}已就绪，其中 {spare} 台宕机时控制平面仍会运行", and_list(members), all(members))
         }
-        Finding::EtcdTwo { members } => format!("etcd 只在 {} 两台 server 上运行，任何一台宕机控制平面就会停止。用 `zeatend node add --role server` 加第三台 server。", and_list(members)),
+        Finding::EtcdTwo { members } => format!("etcd 只在 {} 两台 server 上运行，任何一台宕机，控制平面就会停止运行。请用 `zeatend node add --role server` 加入第三台 server。", and_list(members)),
         Finding::EtcdDown { down, members } => {
-            format!("{} 尚未就绪。etcd 的 {members} 个成员中至少要有 {} 个在运行，少于这个数目控制平面就会停止", and_list(down), etcd_quorum(*members))
+            format!("{} 尚未就绪。etcd 的 {members} 个成员中至少要有 {} 个在运行，少于此数目时控制平面就会停止运行", and_list(down), etcd_quorum(*members))
         }
         Finding::NodesUnknown { reason } => format!("无法读取节点：{reason}"),
         Finding::ReservesSet { names } => format!(
@@ -502,8 +501,8 @@ fn finding(finding: &Finding) -> String {
                 .map(|k| format!("{} 只有 {} MiB", k.name, to_mib(k.kept_bytes)))
                 .collect();
             format!(
-                "kubelet 不让 Pod 使用的内存：{}，少于系统空闲时需要的 {} MiB，Pod \
-                 可能占用系统和 kubelet 需要的内存（没有设置 system-reserved 或 \
+                "kubelet 为系统预留的内存：{}，少于系统空闲时需要的 {} MiB，Pod \
+                 可能占用系统和 kubelet 需要的内存（未设置 system-reserved 或 \
                  kube-reserved）。{}。",
                 kept.join("、"),
                 to_mib(*needed_bytes),
@@ -519,7 +518,7 @@ fn finding(finding: &Finding) -> String {
         ),
         Finding::GomemlimitBinding { memory, suggested } => format!(
             "GOMEMLIMIT 限制了 heap 的增长：k3s server 的存活 heap 是 {} MiB，heap 目标大小为 {} \
-             MiB，上限为 {} MiB{}，所以垃圾回收更频繁。请在配置文件中设置 `{}`，替换原有的 \
+             MiB，上限为 {} MiB{}，导致垃圾回收更频繁。请在配置文件中设置 `{}`，替换原有的 \
              `memory` 配置，再运行 `sudo zeatend apply`，K3s 会重启",
             to_mib(memory.live_bytes),
             to_mib(memory.goal_bytes),
@@ -542,13 +541,13 @@ fn finding(finding: &Finding) -> String {
             distribution.distribution().id()
         ),
         Finding::LonghornReady => {
-            "这个节点已有 Longhorn 需要的 iSCSI initiator、NFS 客户端、内核模块和 iscsid".to_owned()
+            "此节点已具备 Longhorn 需要的 iSCSI initiator、NFS 客户端、内核模块和 iscsid".to_owned()
         }
         Finding::LonghornMissing { needs } => format!(
-            "这个节点缺少{}，Longhorn 无法在这里连接卷。请运行 `sudo zeatend apply`",
+            "此节点缺少{}，Longhorn 无法在此连接存储卷。请运行 `sudo zeatend apply`",
             and_list(&needs.iter().map(need).collect::<Vec<_>>())
         ),
-        Finding::NodeNameLocalhost => "节点会命名为 localhost，从这个名称看不出警告说的是哪台机器。用 host.nodeName 或“访问方式”页面的“节点名称”字段另取名称。".to_owned(),
+        Finding::NodeNameLocalhost => "节点名称会是 localhost，无法从名称看出警告指的是哪台机器。请用 host.nodeName 或“访问方式”页面的“节点名称”字段设置其他名称。".to_owned(),
         // Plan findings stay in English until zeatend#32 words them.
         Finding::MemoryLow { .. }
         | Finding::ReleaseUnpinned { .. }
@@ -573,8 +572,10 @@ const fn all(names: &[String]) -> &'static str {
 /// How to set the kubelet's reserves on the nodes of `distribution`.
 const fn reserves_fix(distribution: Distribution) -> &'static str {
     match distribution {
-        Distribution::KubeSolo => "zeatend 目前还不会为 KubeSolo 设置（zeabur-oss/zeatend#4）",
-        Distribution::K3s | Distribution::Rke2 => "在这些节点上运行 `sudo zeatend apply` 来设置",
+        Distribution::KubeSolo => "zeatend 目前还无法为 KubeSolo 设置（zeabur-oss/zeatend#4）",
+        Distribution::K3s | Distribution::Rke2 => {
+            "请在这些节点上运行 `sudo zeatend apply` 完成设置"
+        }
     }
 }
 
