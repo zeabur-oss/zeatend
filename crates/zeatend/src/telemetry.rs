@@ -26,7 +26,7 @@ struct State {
     via: Via,
     no_telemetry: bool,
     /// The `telemetry` key of the configuration file.
-    config: Option<bool>,
+    config: Option<Switch>,
     /// The run of `apply` after its host checks passed, and when.
     started: Option<(Run, Instant)>,
     /// The step `apply` is in.
@@ -59,7 +59,7 @@ pub(crate) fn set_up(via: Via, no_telemetry: bool) {
 }
 
 /// Takes the `telemetry` key of the configuration file.
-pub(crate) fn use_config(telemetry: Option<bool>) {
+pub(crate) fn use_config(telemetry: Option<Switch>) {
     state().config = telemetry;
 }
 

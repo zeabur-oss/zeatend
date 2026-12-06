@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::authentication::ApiServer;
 use crate::config::{Component, Role};
 use crate::pins::{K3S, KUBESOLO, RKE2};
+use crate::size::to_mib;
 use crate::tuning::{HostTuning, MemoryPreset};
 use crate::uninstall::{Remove, parent};
 use crate::{PlanError, ports};
@@ -491,16 +492,22 @@ impl Rancher {
             return Vec::new();
         };
         let mut args: Vec<String> = KUBELET_ARGS.iter().map(|&a| a.to_owned()).collect();
-        args.push(format!("system-reserved=memory={}Mi", reserves.system));
+        args.push(format!(
+            "system-reserved=memory={}Mi",
+            to_mib(reserves.system_bytes)
+        ));
         if server {
-            args.push(format!("kube-reserved=memory={}Mi", reserves.kube));
+            args.push(format!(
+                "kube-reserved=memory={}Mi",
+                to_mib(reserves.kube_bytes)
+            ));
         }
         args.push(format!(
             "eviction-hard=memory.available<{}Mi,{DISK_EVICTION_HARD}",
-            reserves.eviction_hard
+            to_mib(reserves.eviction_hard_bytes)
         ));
-        if let Some(soft) = reserves.eviction_soft {
-            args.push(format!("eviction-soft=memory.available<{soft}Mi"));
+        if let Some(soft) = reserves.eviction_soft_bytes {
+            args.push(format!("eviction-soft=memory.available<{}Mi", to_mib(soft)));
             args.push("eviction-soft-grace-period=memory.available=30s".to_owned());
         }
         args
@@ -519,7 +526,10 @@ impl Rancher {
             Self::Rke2 => {
                 let own_pods = RKE2_STATIC_PODS_REQUEST_MIB + RKE2_COREDNS_REQUEST_MIB;
                 match HostTuning::new(Distribution::Rke2, MemoryPreset::Small).kubelet {
-                    Some(r) => (own_pods + r.system + r.kube + r.eviction_hard).div_ceil(100) * 100,
+                    Some(r) => {
+                        let kept = to_mib(r.system_bytes + r.kube_bytes + r.eviction_hard_bytes);
+                        (own_pods + kept).div_ceil(100) * 100
+                    }
                     None => own_pods,
                 }
             }
@@ -1518,7 +1528,8 @@ mod tests {
             let reserves = HostTuning::new(distribution.into(), MemoryPreset::of(min))
                 .kubelet
                 .unwrap();
-            let kept = reserves.system + reserves.kube + reserves.eviction_hard;
+            let kept =
+                to_mib(reserves.system_bytes + reserves.kube_bytes + reserves.eviction_hard_bytes);
             assert!(min > kept, "{distribution:?}");
             assert_eq!(min % 100, 0);
         }

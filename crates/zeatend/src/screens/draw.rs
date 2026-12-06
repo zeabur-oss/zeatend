@@ -227,7 +227,7 @@ fn draw_server(
         (w.cpu, (w.cpus)(host.cpus)),
         (
             w.memory,
-            format!("{} GiB", i18n::gib(host.memory_mib * 10 / 1024)),
+            format!("{} GiB", i18n::gib(host.memory_mib << 20)),
         ),
         (
             w.addresses,

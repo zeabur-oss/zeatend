@@ -6,6 +6,7 @@ use zeatend_plan::join::{RTT_CRITICAL_US, RTT_WARN_US, ms};
 use zeatend_plan::longhorn::{MODULES_FILE, MULTIPATH_FILE, Need};
 use zeatend_plan::precondition::Stale;
 use zeatend_plan::record::ZEATEND_VERSION;
+use zeatend_plan::size::{to_gib, to_mib};
 use zeatend_plan::steps::Step;
 use zeatend_plan::tuning::MemoryPreset;
 
@@ -17,7 +18,8 @@ pub(super) const MESSAGES: Messages = Messages {
     host_not_ready: "the host is not ready; fix what failed and run apply again",
     not_plan: |path, reason| {
         format!(
-            "nothing was changed: {path} is not a plan that `zeatend plan --json` printed ({reason})"
+            "nothing was changed: {path} is not a plan that this zeatend printed ({reason}); \
+             run `zeatend plan --json` again and review the new plan"
         )
     },
     stale,
@@ -367,10 +369,9 @@ pub(crate) fn finding(finding: &Finding) -> String {
             .to_owned(),
         Finding::SwapUnknown => "could not read /proc/swaps".to_owned(),
         Finding::CrashNone => "no memory kept for a crash kernel".to_owned(),
-        Finding::CrashKept { mib } => format!(
+        Finding::CrashKept { kept_bytes } => format!(
             "the kernel keeps {mib} MiB for a crash kernel (kdump); to free it: sudo apt purge \
-             kdump-tools && sudo update-grub, then reboot"
-        ),
+             kdump-tools && sudo update-grub, then reboot", mib = to_mib(*kept_bytes)),
         Finding::OthersNone => "none found".to_owned(),
         Finding::OthersFound { found } => {
             let named: Vec<String> = found
@@ -395,26 +396,24 @@ pub(crate) fn finding(finding: &Finding) -> String {
         }
         Finding::DiskUnknown { path } => format!("could not read the free space of {path}"),
         Finding::DiskLow {
-            free_tenths_gib,
+            free_bytes,
             path,
-            needed_gib,
+            needed_bytes,
         } => format!(
             "{} GiB free under {path}; the cluster's images and data need at least {needed_gib} GiB",
-            gib(*free_tenths_gib)
-        ),
+            gib(*free_bytes), needed_gib = to_gib(*needed_bytes)),
         Finding::DiskTight {
-            free_tenths_gib,
+            free_bytes,
             path,
-            roomy_gib,
+            roomy_bytes,
         } => format!(
             "{} GiB free under {path}; {roomy_gib} GiB or more leaves room for images, logs and \
              volumes",
-            gib(*free_tenths_gib)
-        ),
+            gib(*free_bytes), roomy_gib = to_gib(*roomy_bytes)),
         Finding::DiskOk {
-            free_tenths_gib,
+            free_bytes,
             path,
-        } => format!("{} GiB free under {path}", gib(*free_tenths_gib)),
+        } => format!("{} GiB free under {path}", gib(*free_bytes)),
         Finding::CryptYes { paths } => {
             let named: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
             let verb = if paths.len() == 1 { "is" } else { "are" };
@@ -525,18 +524,19 @@ pub(crate) fn finding(finding: &Finding) -> String {
         ),
         Finding::ReservesLow {
             nodes,
-            needed_mib,
+            needed_bytes,
             distribution,
         } => {
             let kept: Vec<String> = nodes
                 .iter()
-                .map(|k| format!("{} MiB on {}", k.mib, k.name))
+                .map(|k| format!("{} MiB on {}", to_mib(k.kept_bytes), k.name))
                 .collect();
             format!(
-                "the kubelet keeps only {} from pods, less than the {needed_mib} MiB the OS needs \
+                "the kubelet keeps only {} from pods, less than the {} MiB the OS needs \
                  at idle, so pods can take the memory the OS and the kubelet need (no \
                  system-reserved or kube-reserved). {}.",
                 and_list(&kept),
+                to_mib(*needed_bytes),
                 reserves_fix(*distribution)
             )
         }
@@ -546,16 +546,16 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::GomemlimitOk { memory } => format!(
             "the heap goal of k3s server is {} MiB, at least twice its live heap of {} MiB, \
              under a GOMEMLIMIT of {} MiB",
-            memory.goal_mib, memory.live_mib, memory.limit_mib
+            to_mib(memory.goal_bytes), to_mib(memory.live_bytes), to_mib(memory.limit_bytes)
         ),
         Finding::GomemlimitBinding { memory, suggested } => format!(
             "GOMEMLIMIT binds: the live heap of k3s server is {} MiB, its heap goal {} MiB and \
              the limit {} MiB{}, so it collects garbage more often. Set `{}` in the \
              configuration file, in place of any `memory` there, and run `sudo zeatend apply`, \
              which restarts K3s",
-            memory.live_mib,
-            memory.goal_mib,
-            memory.limit_mib,
+            to_mib(memory.live_bytes),
+            to_mib(memory.goal_bytes),
+            to_mib(memory.limit_bytes),
             if memory.limiter_cycle > 0 {
                 format!(
                     ", and the GC CPU limiter turned on in GC cycle {}",
@@ -578,20 +578,24 @@ pub(crate) fn finding(finding: &Finding) -> String {
             distribution.distribution().id()
         ),
         Finding::MemoryLow {
-            have_mib,
-            min_mib,
+            have_bytes,
+            min_bytes,
             distribution: Distribution::KubeSolo,
         } => format!(
-            "This host has {have_mib} MiB of memory, and KubeSolo needs at least {min_mib} MiB."
+            "This host has {have_mib} MiB of memory, and KubeSolo needs at least {min_mib} MiB.",
+            have_mib = to_mib(*have_bytes),
+            min_mib = to_mib(*min_bytes)
         ),
         Finding::MemoryLow {
-            have_mib,
-            min_mib,
+            have_bytes,
+            min_bytes,
             distribution,
         } => format!(
             "This host has {have_mib} MiB of memory, and {} needs at least {min_mib} MiB, so \
              some pods may not start.",
-            distribution.title()
+            distribution.title(),
+            have_mib = to_mib(*have_bytes),
+            min_mib = to_mib(*min_bytes)
         ),
         Finding::ReleaseUnpinned {
             distribution,
@@ -754,16 +758,16 @@ mod tests {
         let cases = [
             (
                 Finding::MemoryLow {
-                    have_mib: 1024,
-                    min_mib: 1536,
+                    have_bytes: 1024 << 20,
+                    min_bytes: 1536 << 20,
                     distribution: Distribution::KubeSolo,
                 },
                 "This host has 1024 MiB of memory, and KubeSolo needs at least 1536 MiB.",
             ),
             (
                 Finding::MemoryLow {
-                    have_mib: 1800,
-                    min_mib: 1900,
+                    have_bytes: 1800 << 20,
+                    min_bytes: 1900 << 20,
                     distribution: Distribution::K3s,
                 },
                 "This host has 1800 MiB of memory, and K3s needs at least 1900 MiB, so some pods may not start.",
@@ -878,7 +882,9 @@ mod tests {
             (Finding::SwapUnknown, "could not read /proc/swaps"),
             (Finding::CrashNone, "no memory kept for a crash kernel"),
             (
-                Finding::CrashKept { mib: 512 },
+                Finding::CrashKept {
+                    kept_bytes: 512 << 20,
+                },
                 "the kernel keeps 512 MiB for a crash kernel (kdump); to free it: sudo apt purge kdump-tools && sudo update-grub, then reboot",
             ),
         ];
@@ -944,23 +950,23 @@ mod tests {
             ),
             (
                 Finding::DiskLow {
-                    free_tenths_gib: 31,
+                    free_bytes: 3_250_586 * 1024,
                     path: var_lib(),
-                    needed_gib: 10,
+                    needed_bytes: 10 << 30,
                 },
                 "3.1 GiB free under /var/lib; the cluster's images and data need at least 10 GiB",
             ),
             (
                 Finding::DiskTight {
-                    free_tenths_gib: 100,
+                    free_bytes: 10 << 30,
                     path: var_lib(),
-                    roomy_gib: 30,
+                    roomy_bytes: 30 << 30,
                 },
                 "10.0 GiB free under /var/lib; 30 GiB or more leaves room for images, logs and volumes",
             ),
             (
                 Finding::DiskOk {
-                    free_tenths_gib: 468,
+                    free_bytes: (468_u64 << 30).div_ceil(10),
                     path: var_lib(),
                 },
                 "46.8 GiB free under /var/lib",
@@ -1045,14 +1051,14 @@ mod tests {
                     nodes: vec![
                         Kept {
                             name: "solo".to_owned(),
-                            mib: 100,
+                            kept_bytes: 100 << 20,
                         },
                         Kept {
                             name: "bare".to_owned(),
-                            mib: 0,
+                            kept_bytes: 0,
                         },
                     ],
-                    needed_mib: 350,
+                    needed_bytes: 350 << 20,
                     distribution: Distribution::KubeSolo,
                 },
                 "the kubelet keeps only 100 MiB on solo and 0 MiB on bare from pods, less than the 350 MiB the OS needs at idle, so pods can take the memory the OS and the kubelet need (no system-reserved or kube-reserved). zeatend does not set them on KubeSolo yet (zeabur-oss/zeatend#4).",
@@ -1061,9 +1067,9 @@ mod tests {
                 Finding::ReservesLow {
                     nodes: vec![Kept {
                         name: "vps-2".to_owned(),
-                        mib: 100,
+                        kept_bytes: 100 << 20,
                     }],
-                    needed_mib: 350,
+                    needed_bytes: 350 << 20,
                     distribution: Distribution::K3s,
                 },
                 "the kubelet keeps only 100 MiB on vps-2 from pods, less than the 350 MiB the OS needs at idle, so pods can take the memory the OS and the kubelet need (no system-reserved or kube-reserved). Run `sudo zeatend apply` on each one to set them.",

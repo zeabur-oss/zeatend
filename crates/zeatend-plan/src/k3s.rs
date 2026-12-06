@@ -110,7 +110,7 @@ pub fn footprint(role: Role, joined: bool) -> Vec<Remove> {
 
 /// The unit drop-in with the `GOMEMLIMIT` and `MemoryHigh` of `tuning`, if it has a limit.
 fn memory_drop_in(tuning: &HostTuning) -> Option<HostFile> {
-    tuning.gomemlimit_mib.map(|_| HostFile {
+    tuning.gomemlimit_bytes.map(|_| HostFile {
         path: MEMORY_DROP_IN.to_owned(),
         mode: 0o644,
         content: format!(

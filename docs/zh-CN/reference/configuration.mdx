@@ -43,7 +43,7 @@ apiServer:
 | `host.requireEncryptedDisk` | `false` | 集群数据不在加密磁盘上时，停止安装。 |
 | `storage.longhorn` | `false` | 为 Longhorn 准备节点，详见 [Longhorn](#longhorn)。仅限 K3s 和 RKE2。 |
 | `memory.preset` | 按主机内存决定 | `small`、`medium`、`large` 或 `custom`，决定留给 K3s 的内存，详见[内存预设](#内存预设)。仅限 K3s。 |
-| `telemetry` | `true` | 设为 `false` 会关闭[体验计划](telemetry.mdx)。 |
+| `telemetry` | `on` | `on`、`off` 或 `debug`，与 `ZEATEND_TELEMETRY` 的取值相同。`off` 会关闭[体验计划](telemetry.mdx)，`debug` 只打印会发送的内容。`true` 和 `false` 仍可使用，等同于 `on` 和 `off`。 |
 
 ### 节点名称
 

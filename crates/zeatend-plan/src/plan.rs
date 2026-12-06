@@ -15,7 +15,8 @@ use crate::pins::{self, K3S, K3s, KUBECTL, KUBESOLO, RKE2};
 use crate::precondition::Preconditions;
 use crate::record::{Changes, Record};
 use crate::registry::{self, Password, Proxy};
-use crate::tuning::{HostTuning, MemoryPreset};
+use crate::size::{from_mib, to_mib};
+use crate::tuning::{HostTuning, MemoryPreset, serialize_preset_in_bytes};
 use crate::upgrade::{self, Kubernetes};
 use crate::{PlanError, kubesolo, node_name};
 
@@ -34,8 +35,8 @@ pub struct Facts {
     pub node_name: Option<String>,
     /// Six hexadecimal digits from the machine id, for a node name when the host name will not do.
     pub host_hex: String,
-    /// Memory in MiB.
-    pub memory_mib: u64,
+    /// Memory in bytes.
+    pub memory_bytes: u64,
     /// The addresses the node registers with (`node-ip`); empty leaves the choice to the
     /// distribution.
     pub node_ips: Vec<String>,
@@ -84,6 +85,12 @@ pub struct Facts {
 }
 
 impl Facts {
+    /// The host's memory in whole MiB.
+    #[must_use]
+    pub const fn memory_mib(&self) -> u64 {
+        to_mib(self.memory_bytes)
+    }
+
     /// The `AppArmor` profile containerd must find loaded on this host, if it needs one.
     #[must_use]
     pub fn apparmor_profile(&self) -> Option<HostFile> {
@@ -135,6 +142,7 @@ pub struct Plan {
     /// The release and its downloads.
     pub release: Release,
     /// The memory preset: the configuration's, else the one of the host's size.
+    #[serde(serialize_with = "serialize_preset_in_bytes")]
     pub memory: MemoryPreset,
     /// What the memory preset sets.
     pub tuning: HostTuning,
@@ -273,7 +281,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     let mut findings: Vec<Finding> = node_name::localhost_note(&node_name, facts)
         .into_iter()
         .collect();
-    let (preset, tuning) = tuning(config, facts.memory_mib)?;
+    let (preset, tuning) = tuning(config, facts.memory_mib())?;
     let mut canal_iface = None;
     let (release, mut host_files) = if let Some(rancher) = config.distribution.rancher() {
         memory(rancher, facts, &mut findings)?;
@@ -307,10 +315,10 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     } else {
         let arch = facts.arch.as_str();
         let no_release = || PlanError::Arch(arch.to_owned());
-        if facts.memory_mib < kubesolo::MIN_MEMORY_MIB {
+        if facts.memory_mib() < kubesolo::MIN_MEMORY_MIB {
             findings.push(Finding::MemoryLow {
-                have_mib: facts.memory_mib,
-                min_mib: kubesolo::MIN_MEMORY_MIB,
+                have_bytes: facts.memory_bytes,
+                min_bytes: from_mib(kubesolo::MIN_MEMORY_MIB),
                 distribution: Distribution::KubeSolo,
             });
         }
@@ -377,7 +385,7 @@ fn tuning(config: &Config, memory_mib: u64) -> Result<(MemoryPreset, HostTuning)
         .unwrap_or_else(|| MemoryPreset::of(memory_mib));
     let tuning = HostTuning::new(config.distribution, preset);
     if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet) {
-        let kept = kept.system + kept.kube + kept.eviction_hard;
+        let kept = to_mib(kept.system_bytes + kept.kube_bytes + kept.eviction_hard_bytes);
         if kept >= memory_mib {
             return Err(PlanError::Config(format!(
                 "memory: the preset keeps {kept} MiB from pods and this host has {memory_mib} \
@@ -391,7 +399,7 @@ fn tuning(config: &Config, memory_mib: u64) -> Result<(MemoryPreset, HostTuning)
 /// Stops a first install of K3s or RKE2 on a host with too little memory. A cluster that runs
 /// already is upgraded with a warning instead.
 fn memory(rancher: Rancher, facts: &Facts, findings: &mut Vec<Finding>) -> Result<(), PlanError> {
-    let (have, min) = (facts.memory_mib, rancher.min_memory_mib());
+    let (have, min) = (facts.memory_mib(), rancher.min_memory_mib());
     if have >= min {
         return Ok(());
     }
@@ -403,8 +411,8 @@ fn memory(rancher: Rancher, facts: &Facts, findings: &mut Vec<Finding>) -> Resul
         });
     }
     findings.push(Finding::MemoryLow {
-        have_mib: have,
-        min_mib: min,
+        have_bytes: from_mib(have),
+        min_bytes: from_mib(min),
         distribution: rancher.into(),
     });
     Ok(())
@@ -570,7 +578,7 @@ mod tests {
             hostname: "vps-1".to_owned(),
             node_name: None,
             host_hex: "a1b2c3".to_owned(),
-            memory_mib: 8192,
+            memory_bytes: 8192 << 20,
             node_ips: vec!["10.0.0.5".to_owned()],
             external_ips: Vec::new(),
             record: None,
@@ -825,15 +833,15 @@ mod tests {
             ]
         );
         let small = Facts {
-            memory_mib: 1024,
+            memory_bytes: 1024 << 20,
             ..facts()
         };
         let low = super::plan(&config("distribution: kubesolo\n"), &small).unwrap();
         assert_eq!(
             low.findings[0].finding,
             Finding::MemoryLow {
-                have_mib: 1024,
-                min_mib: kubesolo::MIN_MEMORY_MIB,
+                have_bytes: 1024 << 20,
+                min_bytes: from_mib(kubesolo::MIN_MEMORY_MIB),
                 distribution: Distribution::KubeSolo,
             }
         );
@@ -842,7 +850,7 @@ mod tests {
     #[test]
     fn a_first_install_must_fit_and_an_upgrade_is_warned() {
         let small = Facts {
-            memory_mib: 1800,
+            memory_bytes: 1800 << 20,
             ..facts()
         };
         let err = plan(&config("{}"), &small).unwrap_err();
@@ -923,14 +931,43 @@ mod tests {
     }
 
     #[test]
+    fn the_json_has_sizes_in_bytes() {
+        let custom = config("memory: {preset: custom, kubeReservedMib: 3072, gomemlimitMib: 2560}");
+        let json = serde_json::to_value(plan(&custom, &facts()).unwrap()).unwrap();
+        let mib = |n: u64| n << 20;
+        assert_eq!(json["facts"]["memoryBytes"], mib(8192));
+        assert_eq!(
+            json["memory"],
+            serde_json::json!({
+                "preset": "custom",
+                "kubeReservedBytes": mib(3072),
+                "gomemlimitBytes": mib(2560),
+            })
+        );
+        assert_eq!(json["tuning"]["gomemlimitBytes"], mib(2560));
+        assert_eq!(json["tuning"]["memoryHighBytes"], mib(3072));
+        assert_eq!(
+            json["tuning"]["kubelet"],
+            serde_json::json!({
+                "systemBytes": mib(350),
+                "kubeBytes": mib(3072),
+                "evictionHardBytes": mib(200),
+                "evictionSoftBytes": mib(400),
+            })
+        );
+        let medium = serde_json::to_value(plan(&config("{}"), &facts()).unwrap()).unwrap();
+        assert_eq!(medium["memory"], serde_json::json!({"preset": "medium"}));
+    }
+
+    #[test]
     fn k3s_fits_on_2_gib_with_the_small_tier() {
         let two_gib = Facts {
-            memory_mib: 1950,
+            memory_bytes: 1950 << 20,
             ..facts()
         };
         let plan = plan(&config("{}"), &two_gib).unwrap();
         assert_eq!(plan.memory, MemoryPreset::Small);
-        assert_eq!(plan.tuning.gomemlimit_mib, Some(600));
+        assert_eq!(plan.tuning.gomemlimit_bytes, Some(600 << 20));
         assert!(plan.findings.is_empty(), "{:?}", plan.findings);
         assert!(
             plan.host_file_paths
@@ -940,14 +977,14 @@ mod tests {
 
     #[test]
     fn a_configured_preset_wins_over_the_host_size_unless_no_pod_would_fit() {
-        let on = |memory_mib| Facts {
-            memory_mib,
+        let on = |memory_mib: u64| Facts {
+            memory_bytes: memory_mib << 20,
             ..facts()
         };
         let large = config("memory: {preset: large}");
         let planned = plan(&large, &on(8192)).unwrap();
         assert_eq!(planned.memory, MemoryPreset::Large);
-        assert_eq!(planned.tuning.memory_high_mib, Some(3072));
+        assert_eq!(planned.tuning.memory_high_bytes, Some(3072 << 20));
         assert!(matches!(plan(&large, &on(3500)), Err(PlanError::Config(_))));
         assert_eq!(
             plan(&config("memory: {preset: small}"), &on(8192))

@@ -9,6 +9,7 @@ use zeatend_plan::cluster::{Distribution, PortUse};
 use zeatend_plan::config::Role;
 use zeatend_plan::finding::{BusyPort, Check, Finding, Leftover};
 use zeatend_plan::kubesolo;
+use zeatend_plan::size::from_gib;
 
 use crate::facts::{self, HostAddress};
 use crate::{cmd, systemd};
@@ -168,13 +169,13 @@ fn crash_kernel() -> Check {
 }
 
 fn crash_reserve(raw: Option<&str>) -> Finding {
-    let mib = raw
+    let kept_bytes = raw
         .and_then(|raw| raw.trim().parse::<u64>().ok())
-        .map_or(0, |bytes| bytes >> 20);
-    if mib == 0 {
+        .unwrap_or(0);
+    if kept_bytes >> 20 == 0 {
         Finding::CrashNone
     } else {
-        Finding::CrashKept { mib }
+        Finding::CrashKept { kept_bytes }
     }
 }
 
@@ -388,30 +389,22 @@ fn disk_finding(kib: Option<u64>, target: &str) -> Finding {
     let Some(kib) = kib else {
         return Finding::DiskUnknown { path };
     };
-    let free_tenths_gib = tenths_gib(kib);
+    let free_bytes = kib * 1024;
     if kib < DISK_NEEDED_GIB << 20 {
         Finding::DiskLow {
-            free_tenths_gib,
+            free_bytes,
             path,
-            needed_gib: DISK_NEEDED_GIB,
+            needed_bytes: from_gib(DISK_NEEDED_GIB),
         }
     } else if kib < DISK_ROOMY_GIB << 20 {
         Finding::DiskTight {
-            free_tenths_gib,
+            free_bytes,
             path,
-            roomy_gib: DISK_ROOMY_GIB,
+            roomy_bytes: from_gib(DISK_ROOMY_GIB),
         }
     } else {
-        Finding::DiskOk {
-            free_tenths_gib,
-            path,
-        }
+        Finding::DiskOk { free_bytes, path }
     }
-}
-
-/// KiB as tenths of a GiB, rounded down.
-const fn tenths_gib(kib: u64) -> u64 {
-    kib * 10 / (1 << 20)
 }
 
 fn available_kib(df: &str) -> Option<u64> {
@@ -641,15 +634,21 @@ mod tests {
         assert_eq!(effective_uid("Uid:\t0\t1000\t1000\t1000\n"), Some(1000));
         let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda2 61255492 9032 49094708 16% /\n";
         assert_eq!(available_kib(df), Some(49_094_708));
-        assert_eq!(tenths_gib(3_250_586), 31);
-        assert_eq!(tenths_gib(10 << 20), 100);
         assert_eq!(crash_reserve(None), Finding::CrashNone);
         assert_eq!(crash_reserve(Some("0\n")), Finding::CrashNone);
         assert_eq!(
             crash_reserve(Some("536870912\n")),
-            Finding::CrashKept { mib: 512 }
+            Finding::CrashKept {
+                kept_bytes: 512 << 20
+            }
         );
-        assert_eq!(Finding::CrashKept { mib: 512 }.status(), Status::Warn);
+        assert_eq!(
+            Finding::CrashKept {
+                kept_bytes: 512 << 20
+            }
+            .status(),
+            Status::Warn
+        );
         let ports = |distribution, role| -> Vec<u16> {
             needed_ports(distribution, role)
                 .iter()
@@ -681,23 +680,23 @@ mod tests {
         assert_eq!(
             disk_finding(Some(3_250_586), "/var/lib"),
             Finding::DiskLow {
-                free_tenths_gib: 31,
+                free_bytes: 3_250_586 * 1024,
                 path: path(),
-                needed_gib: 10
+                needed_bytes: 10 << 30
             }
         );
         assert_eq!(
             disk_finding(Some(10 << 20), "/var/lib"),
             Finding::DiskTight {
-                free_tenths_gib: 100,
+                free_bytes: 10 << 30,
                 path: path(),
-                roomy_gib: 30
+                roomy_bytes: 30 << 30
             }
         );
         assert_eq!(
             disk_finding(Some(30 << 20), "/var/lib"),
             Finding::DiskOk {
-                free_tenths_gib: 300,
+                free_bytes: 30 << 30,
                 path: path()
             }
         );

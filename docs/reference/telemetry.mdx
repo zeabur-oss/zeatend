@@ -48,14 +48,14 @@ Host names, IP addresses, the API server's address, node names, TLS SANs, DNS na
 Any one of these is enough.
 
 - Run Zeatend with `--no-telemetry`, such as `sudo zeatend --no-telemetry` or `sudo zeatend apply --no-telemetry`.
-- Set `telemetry: false` in the configuration file.
+- Set `telemetry: off` in the configuration file.
 - Set `DO_NOT_TRACK=1` or `ZEATEND_TELEMETRY=off` in the environment. For `DO_NOT_TRACK`, any value but empty or `0` counts.
 
 An install unit started with the program off stays off: Zeatend passes these settings to it.
 
 ## See what would be sent
 
-Set `ZEATEND_TELEMETRY=debug`, and Zeatend prints each request body to stderr instead of sending it:
+Set `ZEATEND_TELEMETRY=debug` or `telemetry: debug` in the configuration file, and Zeatend prints each request body to stderr instead of sending it:
 
 ```sh
 sudo ZEATEND_TELEMETRY=debug zeatend plan

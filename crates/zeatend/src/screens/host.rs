@@ -64,7 +64,7 @@ pub(crate) async fn read(require_encrypted_disk: bool) -> Result<Host, HostError
         hostname: facts.hostname.clone(),
         system: pretty_name(&os_release).unwrap_or_else(|| "Linux".to_owned()),
         cpus: std::thread::available_parallelism().map_or(1, NonZero::get),
-        memory_mib: facts.memory_mib,
+        memory_mib: facts.memory_mib(),
         addresses,
         checks: vec![
             (Distribution::KubeSolo, kubesolo),

@@ -15,7 +15,7 @@ Shows what `apply` would install, and runs the host checks. Changes nothing.
 
 | Flag | Meaning |
 | --- | --- |
-| `--json` | Print the plan as JSON, without the host checks. `apply --plan` takes this output. |
+| `--json` | Print the plan as JSON, without the host checks. `apply --plan` takes this output. Sizes are in bytes and times in milliseconds, and the field names end in `Bytes` or `Ms`, such as `memoryBytes` and `medianMs`. |
 
 For a node that joins, `plan` also measures the round-trip time to the server and checks which of its ports this server reaches.
 
@@ -25,7 +25,7 @@ Installs, or brings an install in line with the configuration. It's safe to run 
 
 | Flag | Meaning |
 | --- | --- |
-| `--plan <file>` | Apply the plan that `plan --json` wrote to the file. Nothing changes if, since then, a file the plan writes, the installed release or the install record has changed. |
+| `--plan <file>` | Apply the plan that `plan --json` wrote to the file. Nothing changes if, since then, a file the plan writes, the installed release or the install record has changed. A plan file from an older Zeatend is refused: run `zeatend plan --json` again. |
 | `--foreground` | Run the install in this process, not in a systemd unit. It stops when the session ends. |
 | `--json` | Print the progress as JSON lines. |
 

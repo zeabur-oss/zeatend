@@ -14,6 +14,7 @@ use crate::authentication::ApiServer;
 use crate::cluster::{Distribution, Rancher, disabled_components};
 use crate::config::{Config, Document, Host, Join, JoinConfig, Network, Role};
 use crate::longhorn::Storage;
+use crate::telemetry::Switch;
 
 /// The installer's configuration file.
 pub const CONFIG_FILE: &str = "/etc/zeabur-installer/config.yaml";
@@ -61,7 +62,7 @@ struct InstallerConfig {
     kubesolo_version: Option<String>,
     host: Option<InstallerHost>,
     join: Option<InstallerJoin>,
-    telemetry: Option<bool>,
+    telemetry: Option<Switch>,
 }
 
 #[derive(Deserialize)]
@@ -227,7 +228,7 @@ mod tests {
             panic!("an install");
         };
         assert_eq!(personal.distribution, Distribution::KubeSolo);
-        assert_eq!(personal.telemetry, Some(false));
+        assert_eq!(personal.telemetry, Some(Switch::Off));
         let Document::Install(personal) =
             document("use: personal\ndistribution: rke2\njoin:\n  server: https://a:9345\n")
                 .unwrap()

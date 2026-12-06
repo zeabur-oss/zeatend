@@ -16,7 +16,9 @@ pub(crate) fn plan(plan: &Plan) -> String {
     let facts = &plan.facts;
     let host = format!(
         "on {} ({}, {} MiB)",
-        facts.hostname, facts.arch, facts.memory_mib
+        facts.hostname,
+        facts.arch,
+        facts.memory_mib()
     );
     let unit = match &plan.release {
         Release::Cluster(cluster) => {
@@ -140,7 +142,7 @@ pub(crate) fn join_plan(plan: &JoinPlan) -> String {
             support(cluster.pinned),
             plan.facts.hostname,
             plan.facts.arch,
-            plan.facts.memory_mib
+            plan.facts.memory_mib()
         ),
     );
     node_name(&mut s, &plan.node_name);
@@ -323,7 +325,7 @@ mod tests {
             hostname: "vps-2".to_owned(),
             node_name: None,
             host_hex: "a1b2c3".to_owned(),
-            memory_mib: 8192,
+            memory_bytes: 8192 << 20,
             node_ips: vec!["10.0.0.6".to_owned(), "fd00::6".to_owned()],
             external_ips: Vec::new(),
             record: None,

@@ -445,7 +445,7 @@ mod tests {
             hostname: "vps-1".to_owned(),
             node_name: None,
             host_hex: "a1b2c3".to_owned(),
-            memory_mib,
+            memory_bytes: memory_mib << 20,
             node_ips: if variant {
                 Vec::new()
             } else {
