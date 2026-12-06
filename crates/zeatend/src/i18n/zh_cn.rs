@@ -12,7 +12,7 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "正在检查主机",
-    apply_stops: "修复失败的项目后，apply 才会继续运行。",
+    apply_stops: "失败的项目修复前，apply 会在主机检查时停止。",
     host_not_ready: "主机尚未就绪，请修复失败的项目，再运行一次 apply",
     not_plan: |path, reason| {
         format!(
@@ -117,7 +117,7 @@ const SCREENS: Screens = Screens {
     install_title: "正在安装",
     install_unit: |unit| format!("在 {unit} 中运行"),
     install_elapsed: |time| format!("已用时 {time}"),
-    install_starting: "正在开始安装",
+    install_starting: "正在准备安装",
     install_done: "集群已就绪。",
     install_failed: "安装已停止。",
     duration: |minutes, seconds| {
@@ -455,7 +455,7 @@ fn finding(finding: &Finding) -> String {
         Finding::ServiceRunning { unit } => format!("{unit} 正在运行"),
         Finding::ServiceStopped { unit } => format!(
             "{unit} 未运行，请用 `sudo journalctl -u {unit} -n 100` 查看原因，再用 `sudo \
-             systemctl restart {unit}` 重新启动"
+             systemctl restart {unit}` 重启"
         ),
         Finding::ApiReady => "API 服务器有响应 /readyz".to_owned(),
         Finding::ApiDown { unit } => format!(
@@ -475,7 +475,7 @@ fn finding(finding: &Finding) -> String {
             format!("{} 尚未就绪，用 `{command}` 查看原因", and_list(names))
         }
         Finding::NodesNone { unit } => format!(
-            "集群没有任何节点，用 `sudo journalctl -u {unit} -n 100` 查看 kubelet 为什么没有注册"
+            "集群没有任何节点，请用 `sudo journalctl -u {unit} -n 100` 查看 kubelet 未注册的原因"
         ),
         Finding::EtcdReady { members } => {
             let spare = members.len() - etcd_quorum(members.len());
@@ -501,7 +501,7 @@ fn finding(finding: &Finding) -> String {
                 .map(|k| format!("{} 只有 {} MiB", k.name, to_mib(k.kept_bytes)))
                 .collect();
             format!(
-                "kubelet 为系统预留的内存：{}，少于系统空闲时需要的 {} MiB，Pod \
+                "Pod 无法使用的内存：{}，少于系统空闲时需要的 {} MiB，Pod \
                  可能占用系统和 kubelet 需要的内存（未设置 system-reserved 或 \
                  kube-reserved）。{}。",
                 kept.join("、"),
@@ -588,16 +588,14 @@ const fn port_use(port_use: PortUse) -> &'static str {
         PortUse::EtcdClient => "etcd 客户端",
         PortUse::EtcdPeer => "etcd 节点间通信",
         PortUse::ServiceLbHttp => {
-            "HTTP ingress，ServiceLB 在每个节点上为 LoadBalancer Service 占用这个端口"
+            "HTTP ingress，ServiceLB 在每个节点上为 LoadBalancer Service 占用此端口"
         }
         PortUse::ServiceLbHttps => {
-            "HTTPS ingress，ServiceLB 在每个节点上为 LoadBalancer Service 占用这个端口"
+            "HTTPS ingress，ServiceLB 在每个节点上为 LoadBalancer Service 占用此端口"
         }
-        PortUse::KubeSoloHttp => {
-            "HTTP ingress，KubeSolo 把这台主机的地址分配给 LoadBalancer Service"
-        }
+        PortUse::KubeSoloHttp => "HTTP ingress，KubeSolo 将此主机的地址分配给 LoadBalancer Service",
         PortUse::KubeSoloHttps => {
-            "HTTPS ingress，KubeSolo 把这台主机的地址分配给 LoadBalancer Service"
+            "HTTPS ingress，KubeSolo 将此主机的地址分配给 LoadBalancer Service"
         }
         PortUse::KubeSoloWebhook => "KubeSolo 分配节点的 webhook",
         PortUse::FlannelVxlan => "flannel VXLAN",

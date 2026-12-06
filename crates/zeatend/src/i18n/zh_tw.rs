@@ -12,7 +12,7 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "正在檢查主機",
-    apply_stops: "修正失敗的項目後，apply 才會繼續執行。",
+    apply_stops: "失敗的項目修正前，apply 會在主機檢查時停止。",
     host_not_ready: "主機尚未就緒，請修正失敗的項目，再執行一次 apply",
     not_plan: |path, reason| {
         format!(
@@ -117,7 +117,7 @@ const SCREENS: Screens = Screens {
     install_title: "正在安裝",
     install_unit: |unit| format!("在 {unit} 中執行"),
     install_elapsed: |time| format!("已經過 {time}"),
-    install_starting: "正在開始安裝",
+    install_starting: "正在準備安裝",
     install_done: "叢集已就緒。",
     install_failed: "安裝已停止。",
     duration: |minutes, seconds| {
@@ -469,7 +469,7 @@ fn finding(finding: &Finding) -> String {
             format!("{} 尚未就緒，用 `{command}` 查看原因", and_list(names))
         }
         Finding::NodesNone { unit } => format!(
-            "叢集沒有任何節點，用 `sudo journalctl -u {unit} -n 100` 查看 kubelet 為什麼沒有註冊"
+            "叢集沒有任何節點，請用 `sudo journalctl -u {unit} -n 100` 查看 kubelet 未註冊的原因"
         ),
         Finding::EtcdReady { members } => {
             let spare = members.len() - etcd_quorum(members.len());
@@ -495,7 +495,7 @@ fn finding(finding: &Finding) -> String {
                 .map(|k| format!("{} 只有 {} MiB", k.name, to_mib(k.kept_bytes)))
                 .collect();
             format!(
-                "kubelet 為系統保留的記憶體：{}，少於系統閒置時需要的 {} MiB，Pod \
+                "Pod 無法使用的記憶體：{}，少於系統閒置時需要的 {} MiB，Pod \
                  可能占用系統和 kubelet 需要的記憶體（未設定 system-reserved 或 \
                  kube-reserved）。{}。",
                 kept.join("、"),
@@ -582,16 +582,14 @@ const fn port_use(port_use: PortUse) -> &'static str {
         PortUse::EtcdClient => "etcd 用戶端",
         PortUse::EtcdPeer => "etcd 節點間通訊",
         PortUse::ServiceLbHttp => {
-            "HTTP ingress，ServiceLB 在每個節點上替 LoadBalancer Service 占用這個連接埠"
+            "HTTP ingress，ServiceLB 在每個節點上替 LoadBalancer Service 占用此連接埠"
         }
         PortUse::ServiceLbHttps => {
-            "HTTPS ingress，ServiceLB 在每個節點上替 LoadBalancer Service 占用這個連接埠"
+            "HTTPS ingress，ServiceLB 在每個節點上替 LoadBalancer Service 占用此連接埠"
         }
-        PortUse::KubeSoloHttp => {
-            "HTTP ingress，KubeSolo 把這台主機的位址配置給 LoadBalancer Service"
-        }
+        PortUse::KubeSoloHttp => "HTTP ingress，KubeSolo 將此主機的位址配置給 LoadBalancer Service",
         PortUse::KubeSoloHttps => {
-            "HTTPS ingress，KubeSolo 把這台主機的位址配置給 LoadBalancer Service"
+            "HTTPS ingress，KubeSolo 將此主機的位址配置給 LoadBalancer Service"
         }
         PortUse::KubeSoloWebhook => "KubeSolo 指派節點的 webhook",
         PortUse::FlannelVxlan => "flannel VXLAN",

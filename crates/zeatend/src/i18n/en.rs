@@ -29,7 +29,7 @@ pub(super) const MESSAGES: Messages = Messages {
     no_config_defaults,
     following_unit,
     started_unit,
-    telemetry_on: "zeatend sends its version, the distribution and whether the install worked, \
+    telemetry_on: "zeatend sends its version, the distribution, and whether the install worked, \
                    to help improve Zeatend. --no-telemetry or DO_NOT_TRACK=1 turns it off. What is \
                    sent: https://oss.zeabur.com/docs/zeatend/reference/telemetry/",
     starting_unit,
@@ -114,7 +114,7 @@ const SCREENS: Screens = Screens {
     field_node_hint: |name| format!("If left empty, the node is named {name}."),
     bad_address: "Enter an IP address, such as 203.0.113.7.",
     bad_name: "Enter a DNS name, such as k8s.example.com.",
-    bad_node: "Use lower-case letters, digits, - and ., starting and ending with a letter or digit.",
+    bad_node: "Use lower-case letters, digits, -, and ., starting and ending with a letter or digit.",
 
     review_title: "Check before installing",
     review_release: "Kubernetes",
@@ -130,7 +130,7 @@ const SCREENS: Screens = Screens {
     },
     next_unit: "The install runs in a systemd unit, and goes on if this SSH session ends.",
     next_follow: "Run sudo zeatend again to follow it.",
-    next_telemetry: "The install sends its version, the distribution and whether it worked, to \
+    next_telemetry: "The install sends its version, the distribution, and whether it worked, to \
                      help improve Zeatend. To turn it off, quit and run sudo zeatend \
                      --no-telemetry.",
 
@@ -149,7 +149,7 @@ const SCREENS: Screens = Screens {
     },
     log_title: "Log",
     result_title: "Next",
-    result_more: "Press Enter to close the screens and print the full text in the terminal.",
+    result_more: "Enter closes the screens and prints the full text in the terminal.",
 
     language_title: "Language",
     language_hint: "Takes effect right away.",
@@ -339,12 +339,13 @@ pub(super) const fn topic(topic: Topic) -> &'static str {
     }
 }
 
-/// `a, b and c`.
+/// `a and b`, or `a, b, and c`.
 pub(crate) fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
 }
 
@@ -396,7 +397,10 @@ pub(crate) fn finding(finding: &Finding) -> String {
                 .iter()
                 .map(|p| format!("{} ({})", p.port, port_use(p.purpose)))
                 .collect();
-            format!("in use: {}; `ss -ltnp` shows by what", named.join(", "))
+            format!(
+                "in use: {}; `ss -ltnp` shows which programs use them",
+                named.join(", ")
+            )
         }
         Finding::DiskUnknown { path } => format!("could not read the free space of {path}"),
         Finding::DiskLow {
@@ -411,7 +415,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
             path,
             roomy_bytes,
         } => format!(
-            "{} GiB free under {path}; {roomy_gib} GiB or more leaves room for images, logs and \
+            "{} GiB free under {path}; {roomy_gib} GiB or more leaves room for images, logs, and \
              volumes",
             gib(*free_bytes), roomy_gib = to_gib(*roomy_bytes)),
         Finding::DiskOk {
@@ -479,7 +483,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
                                    and their health checks to localhost fail. Add localhost to \
                                    the ::1 line: `::1 localhost ip6-localhost ip6-loopback`."
             .to_owned(),
-        Finding::NotInstalled => "K3s, RKE2 and KubeSolo are not installed on this host; install \
+        Finding::NotInstalled => "K3s, RKE2, and KubeSolo are not installed on this host; install \
                                   with `sudo zeatend apply`"
             .to_owned(),
         Finding::DownloadsOk { url } => format!("{url} answers"),
@@ -656,7 +660,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::SameRegion => "Put every node at the same hosting provider and in the same \
                                 region. Different availability zones in one region are fine. \
                                 Between providers or regions, latency slows etcd, the Kubernetes \
-                                API and storage, and can make the cluster unstable."
+                                API, and storage, and can make the cluster unstable."
             .to_owned(),
         Finding::ServerPortsClosed { ports, host } => {
             let numbers: Vec<String> = ports.iter().map(u16::to_string).collect();
@@ -685,7 +689,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
             .to_owned(),
         Finding::NodeNameLocalhost => "The node will be named localhost, which does not say which machine a warning is about. Give it another name with host.nodeName or the Node name field on the Access screen.".to_owned(),
         Finding::LonghornReady => {
-            "this node has the iSCSI initiator, the NFS client, the modules and iscsid that \
+            "this node has the iSCSI initiator, the NFS client, the modules, and iscsid that \
              Longhorn needs"
                 .to_owned()
         }
@@ -852,7 +856,7 @@ mod tests {
             ),
             (
                 Finding::SameRegion,
-                "Put every node at the same hosting provider and in the same region. Different availability zones in one region are fine. Between providers or regions, latency slows etcd, the Kubernetes API and storage, and can make the cluster unstable.",
+                "Put every node at the same hosting provider and in the same region. Different availability zones in one region are fine. Between providers or regions, latency slows etcd, the Kubernetes API, and storage, and can make the cluster unstable.",
             ),
             (
                 Finding::ServersHa,
@@ -942,7 +946,7 @@ mod tests {
                 Finding::PortsFree {
                     ports: vec![80, 443, 6443, 10250],
                 },
-                "80, 443, 6443 and 10250 are free",
+                "80, 443, 6443, and 10250 are free",
             ),
             (
                 Finding::PortsBusy {
@@ -957,7 +961,7 @@ mod tests {
                         },
                     ],
                 },
-                "in use: 6443 (Kubernetes API), 10250 (kubelet); `ss -ltnp` shows by what",
+                "in use: 6443 (Kubernetes API), 10250 (kubelet); `ss -ltnp` shows which programs use them",
             ),
         ];
         for (f, text) in cases {
@@ -987,7 +991,7 @@ mod tests {
                     path: var_lib(),
                     roomy_bytes: 30 << 30,
                 },
-                "10.0 GiB free under /var/lib; 30 GiB or more leaves room for images, logs and volumes",
+                "10.0 GiB free under /var/lib; 30 GiB or more leaves room for images, logs, and volumes",
             ),
             (
                 Finding::DiskOk {
@@ -1004,7 +1008,7 @@ mod tests {
                 Finding::CryptYes {
                     paths: vec!["/", "/var/lib/rancher", "/etc/rancher/k3s"],
                 },
-                "/, /var/lib/rancher and /etc/rancher/k3s are on dm-crypt devices",
+                "/, /var/lib/rancher, and /etc/rancher/k3s are on dm-crypt devices",
             ),
             (
                 Finding::CryptRequiredPlain { path: "/" },
@@ -1069,7 +1073,7 @@ mod tests {
                 Finding::EtcdReady {
                     members: nodes(&["a", "b", "c"]),
                 },
-                "etcd runs on a, b and c, all Ready; the control plane keeps running with 1 of them down",
+                "etcd runs on a, b, and c, all Ready; the control plane keeps running with 1 of them down",
             ),
             (
                 Finding::EtcdDown {
