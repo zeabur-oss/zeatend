@@ -1877,6 +1877,7 @@ mod tests {
                     tls_san: Vec::new(),
                     tuning: HostTuning::new(rancher.into(), MemoryPreset::Medium),
                     own_network: false,
+                    cluster_init: false,
                     disable: Vec::new(),
                     api_server,
                 };

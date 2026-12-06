@@ -326,8 +326,9 @@ fn canal_iface(distribution: Rancher, config: &JoinConfig, facts: &Facts) -> Opt
 ///
 /// # Errors
 ///
-/// When a newer zeatend applied, the architecture has no release, the node name cannot be used, or the plan would downgrade the release, skip a
-/// Kubernetes minor version or run a worker newer than the API server (see [`crate::upgrade`]).
+/// When a newer zeatend applied, the architecture has no release, the node name cannot be used, or
+/// the plan would downgrade the release, skip a Kubernetes minor version or run a worker newer than
+/// the API server (see [`crate::upgrade`]).
 pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanError> {
     facts.facts.check_zeatend_version()?;
     let join = &config.join;
@@ -737,7 +738,10 @@ mod tests {
             "https://10.0.0.5:6443"
         );
         assert_eq!(
-            p.ports.iter().map(|p| (p.number, p.open)).collect::<Vec<_>>(),
+            p.ports
+                .iter()
+                .map(|p| (p.number, p.open))
+                .collect::<Vec<_>>(),
             [
                 (6443, Some(true)),
                 (10250, Some(true)),

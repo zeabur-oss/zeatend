@@ -56,9 +56,9 @@ pub struct Config {
     /// Host settings.
     #[serde(default)]
     pub host: Host,
-    /// K3s only: keep the cluster's data in embedded etcd instead of `SQLite`, so that more servers
-    /// can join. On an installed server, the next `apply` restarts K3s, which moves the data to
-    /// etcd. RKE2 always runs etcd.
+    /// K3s only: keep the cluster's data in embedded etcd instead of `SQLite`, so that more
+    /// servers can join. On an installed server, the next `apply` restarts K3s, which moves the
+    /// data to etcd. RKE2 always runs etcd.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cluster_init: bool,
     /// The memory preset of a K3s server. Absent: the host's size picks it.
@@ -739,8 +739,10 @@ mod tests {
     fn only_k3s_takes_cluster_init() {
         assert!(Config::parse("clusterInit: true\n").unwrap().cluster_init);
         for distribution in ["rke2", "kubesolo"] {
-            let err = Config::parse(&format!("distribution: {distribution}\nclusterInit: true\n"))
-                .unwrap_err();
+            let err = Config::parse(&format!(
+                "distribution: {distribution}\nclusterInit: true\n"
+            ))
+            .unwrap_err();
             assert!(err.to_string().contains("only K3s"), "{err}");
         }
     }
