@@ -48,14 +48,14 @@ Zeatend 第一次要傳送事件時才建立安裝 ID，關閉體驗計畫時不
 下面任一種就夠了。
 
 - 執行 Zeatend 時加上 `--no-telemetry`，例如 `sudo zeatend --no-telemetry` 或 `sudo zeatend apply --no-telemetry`。
-- 在設定檔裡寫 `telemetry: false`。
+- 在設定檔裡寫 `telemetry: off`。
 - 在環境變數設定 `DO_NOT_TRACK=1` 或 `ZEATEND_TELEMETRY=off`。`DO_NOT_TRACK` 只要不是空的或 `0` 都算。
 
 關閉體驗計畫後啟動的安裝 unit 也不會傳送資料：Zeatend 會把這些設定傳給它。
 
 ## 看看會傳送什麼
 
-設定 `ZEATEND_TELEMETRY=debug`，Zeatend 就會把每個請求的內容印到 stderr，不會真的傳送：
+設定 `ZEATEND_TELEMETRY=debug`，或在設定檔裡寫 `telemetry: debug`，Zeatend 就會把每個請求的內容印到 stderr，不會真的傳送：
 
 ```sh
 sudo ZEATEND_TELEMETRY=debug zeatend plan

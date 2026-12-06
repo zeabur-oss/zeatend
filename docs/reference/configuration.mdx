@@ -43,7 +43,7 @@ apiServer:
 | `host.requireEncryptedDisk` | `false` | Stop the install when the cluster's data isn't on an encrypted disk. |
 | `storage.longhorn` | `false` | Prepare the node for Longhorn; see [Longhorn](#longhorn). K3s and RKE2 only. |
 | `memory.preset` | From the host's memory | `small`, `medium`, `large` or `custom`: the memory kept for K3s; see [Memory preset](#memory-preset). K3s only. |
-| `telemetry` | `true` | `false` turns off the [experience program](telemetry.mdx). |
+| `telemetry` | `on` | `on`, `off` or `debug`, the values of `ZEATEND_TELEMETRY`. `off` turns off the [experience program](telemetry.mdx); `debug` prints what would be sent. `true` and `false` still work as `on` and `off`. |
 
 ### The node name
 

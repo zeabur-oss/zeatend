@@ -27,7 +27,7 @@ fn facts() -> Facts {
         hostname: "edge-1".to_owned(),
         node_name: None,
         host_hex: "3fa2c1".to_owned(),
-        memory_mib: 8 * 1024,
+        memory_bytes: 8 << 30,
         node_ips: vec!["10.0.0.5".to_owned()],
         external_ips: Vec::new(),
         record: None,

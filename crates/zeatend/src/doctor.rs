@@ -27,7 +27,7 @@ use zeatend_plan::longhorn::HostState;
 use zeatend_plan::plan;
 use zeatend_plan::record::{RECORD_FILE, Record, Writer, check_zeatend_version};
 use zeatend_plan::registry::{self, Proxy, RegistryHost};
-use zeatend_plan::tuning::{GoMemory, MemoryPreset, OS_IDLE_MIB};
+use zeatend_plan::tuning::{GoMemory, MemoryPreset, OS_IDLE_BYTES};
 use zeatend_plan::uninstall::{self, Node};
 
 use crate::{InstallError, i18n, join, load, output};
@@ -335,11 +335,11 @@ fn reserves(nodes: &[v1::Node], distribution: Distribution) -> Vec<Finding> {
             memory(status.and_then(|s| s.allocatable.as_ref())),
         ) {
             (Some(capacity), Some(allocatable)) => {
-                let mib = capacity.saturating_sub(allocatable) >> 20;
-                if mib < OS_IDLE_MIB {
+                let kept_bytes = capacity.saturating_sub(allocatable);
+                if kept_bytes < OS_IDLE_BYTES {
                     low.push(Kept {
                         name: name(node),
-                        mib,
+                        kept_bytes,
                     });
                 }
             }
@@ -349,7 +349,7 @@ fn reserves(nodes: &[v1::Node], distribution: Distribution) -> Vec<Finding> {
     if !low.is_empty() {
         found.push(Finding::ReservesLow {
             nodes: low,
-            needed_mib: OS_IDLE_MIB,
+            needed_bytes: OS_IDLE_BYTES,
             distribution,
         });
     } else if found.is_empty() && !nodes.is_empty() {
@@ -365,7 +365,7 @@ fn gomemlimit(metrics: &str) -> Finding {
     match GoMemory::parse(metrics) {
         Some(memory) if memory.binds() => Finding::GomemlimitBinding {
             memory,
-            suggested: MemoryPreset::fitting(memory.needed_mib()),
+            suggested: MemoryPreset::fitting(memory.needed_bytes()),
         },
         Some(memory) => Finding::GomemlimitOk { memory },
         None => Finding::GomemlimitUnknown {
@@ -504,14 +504,14 @@ mod tests {
                 nodes: vec![
                     Kept {
                         name: "solo".to_owned(),
-                        mib: 100
+                        kept_bytes: 100 << 20
                     },
                     Kept {
                         name: "bare".to_owned(),
-                        mib: 0
+                        kept_bytes: 0
                     },
                 ],
-                needed_mib: OS_IDLE_MIB,
+                needed_bytes: OS_IDLE_BYTES,
                 distribution: Distribution::KubeSolo,
             }]
         );

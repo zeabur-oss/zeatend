@@ -14,6 +14,7 @@ use crate::authentication::ApiServer;
 use crate::cluster::Distribution;
 use crate::longhorn::Storage;
 use crate::registry::{self, Proxy, RegistryHost};
+use crate::telemetry::Switch;
 use crate::token::JoinToken;
 use crate::tuning::MemoryPreset;
 
@@ -59,9 +60,10 @@ pub struct Config {
     /// The memory preset of a K3s server. Absent: the host's size picks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<MemoryPreset>,
-    /// `false` turns off the experience program (docs/reference/telemetry.mdx).
+    /// `on`, `off` or `debug`, as `ZEATEND_TELEMETRY` takes them; `false` and `true` mean `off`
+    /// and `on` (docs/reference/telemetry.mdx).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub telemetry: Option<bool>,
+    pub telemetry: Option<Switch>,
 }
 
 /// The network a node uses.
@@ -186,9 +188,9 @@ pub enum Document {
 }
 
 impl Document {
-    /// The `telemetry` key: `Some(false)` turns off the experience program.
+    /// The `telemetry` key.
     #[must_use]
-    pub const fn telemetry(&self) -> Option<bool> {
+    pub const fn telemetry(&self) -> Option<Switch> {
         match self {
             Self::Install(config) => config.telemetry,
             Self::Join(config) => config.telemetry,
@@ -255,9 +257,10 @@ pub struct JoinConfig {
     /// Host settings. `tlsSan` applies to servers only.
     #[serde(default)]
     pub host: Host,
-    /// `false` turns off the experience program (docs/reference/telemetry.mdx).
+    /// `on`, `off` or `debug`, as `ZEATEND_TELEMETRY` takes them; `false` and `true` mean `off`
+    /// and `on` (docs/reference/telemetry.mdx).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub telemetry: Option<bool>,
+    pub telemetry: Option<Switch>,
 }
 
 /// The `join` section. `Debug` leaves the token out.
@@ -817,5 +820,20 @@ mod tests {
             "distribution: rke2\njoin:\n  server: https://10.0.0.5:9345\n  role: server\n  token: K10{HASH}::server:x\n{AUTHENTICATION}"
         ));
         assert!(matches!(server, Ok(Document::Join(c)) if !c.api_server.is_empty()));
+    }
+
+    #[test]
+    fn telemetry_takes_the_values_of_the_environment_variable_and_the_old_booleans() {
+        let on = |yaml: &str| Config::parse(yaml).unwrap().telemetry;
+        assert_eq!(on("{}\n"), None);
+        assert_eq!(on("telemetry: on\n"), Some(Switch::On));
+        assert_eq!(on("telemetry: off\n"), Some(Switch::Off));
+        assert_eq!(on("telemetry: debug\n"), Some(Switch::Debug));
+        assert_eq!(on("telemetry: \"Off\"\n"), Some(Switch::Off));
+        assert_eq!(on("telemetry: true\n"), Some(Switch::On));
+        assert_eq!(on("telemetry: false\n"), Some(Switch::Off));
+        assert!(Config::parse("telemetry: maybe\n").is_err());
+        let joined = join("telemetry: debug\n").unwrap();
+        assert_eq!(joined.telemetry(), Some(Switch::Debug));
     }
 }

@@ -30,7 +30,7 @@ pub async fn read(interface: Option<&str>) -> Result<Facts, HostError> {
         hostname: hostname.trim().to_owned(),
         node_name: installed_node_name(Path::new("/")),
         host_hex: host_hex()?,
-        memory_mib: memory_mib(&meminfo).ok_or_else(|| HostError::Parse {
+        memory_bytes: memory_bytes(&meminfo).ok_or_else(|| HostError::Parse {
             what: "/proc/meminfo".to_owned(),
             reason: "no MemTotal".to_owned(),
         })?,
@@ -322,10 +322,10 @@ pub fn arch(rust: &str) -> &str {
     }
 }
 
-fn memory_mib(meminfo: &str) -> Option<u64> {
+fn memory_bytes(meminfo: &str) -> Option<u64> {
     let line = meminfo.lines().find(|l| l.starts_with("MemTotal:"))?;
     let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kib / 1024)
+    Some(kib * 1024)
 }
 
 /// The host's global addresses, IPv4 first, from `ip`; empty when it cannot run.
@@ -513,10 +513,10 @@ mod tests {
     #[test]
     fn meminfo() {
         assert_eq!(
-            memory_mib("MemTotal:        3995216 kB\nMemFree: 1 kB\n"),
-            Some(3901)
+            memory_bytes("MemTotal:        3995216 kB\nMemFree: 1 kB\n"),
+            Some(3_995_216 * 1024)
         );
-        assert_eq!(memory_mib("MemFree: 1 kB\n"), None);
+        assert_eq!(memory_bytes("MemFree: 1 kB\n"), None);
         assert_eq!(arch("aarch64"), "arm64");
     }
 }

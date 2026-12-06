@@ -43,7 +43,7 @@ apiServer:
 | `host.requireEncryptedDisk` | `false` | 如果叢集資料不在加密磁碟上，就停止安裝。 |
 | `storage.longhorn` | `false` | 替 Longhorn 準備節點，詳見 [Longhorn](#longhorn)。僅限 K3s 和 RKE2。 |
 | `memory.preset` | 依主機記憶體決定 | `small`、`medium`、`large` 或 `custom`，決定留給 K3s 的記憶體，詳見[記憶體預設組合](#記憶體預設組合)。僅限 K3s。 |
-| `telemetry` | `true` | 設成 `false` 會關閉[體驗計畫](telemetry.mdx)。 |
+| `telemetry` | `on` | `on`、`off` 或 `debug`，和 `ZEATEND_TELEMETRY` 的值相同。`off` 會關閉[體驗計畫](telemetry.mdx)，`debug` 只印出會傳送的內容。`true` 和 `false` 仍可使用，等同 `on` 和 `off`。 |
 
 ### 節點名稱
 

@@ -55,8 +55,9 @@ impl InstallationId {
     }
 }
 
-/// What zeatend does with an event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What zeatend does with an event: the values of the `telemetry` key of the configuration and
+/// of `ZEATEND_TELEMETRY`. They are ordered from the most private to the least.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Switch {
     /// Nothing.
     Off,
@@ -67,25 +68,76 @@ pub enum Switch {
 }
 
 impl Switch {
+    /// `on`, `off` or `debug`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Debug => "debug",
+            Self::On => "on",
+        }
+    }
+
+    /// Reads `on`, `off` or `debug` in any case, with spaces around.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "on" => Some(Self::On),
+            "off" => Some(Self::Off),
+            "debug" => Some(Self::Debug),
+            _ => None,
+        }
+    }
+
     /// The switch from the configuration's `telemetry` key, `--no-telemetry`, `DO_NOT_TRACK` and
-    /// `ZEATEND_TELEMETRY`. Any one of them turns it off; `DO_NOT_TRACK` set to anything but empty
-    /// or `0` counts. `ZEATEND_TELEMETRY=debug` prints instead of sending.
+    /// `ZEATEND_TELEMETRY`. The most private one wins: `off` beats `debug`, which beats `on`.
+    /// `--no-telemetry` and `DO_NOT_TRACK` set to anything but empty or `0` mean `off`. A value
+    /// of `ZEATEND_TELEMETRY` that is none of the three counts as not set.
     #[must_use]
     pub fn resolve(
-        config: Option<bool>,
+        config: Option<Self>,
         no_telemetry: bool,
         do_not_track: Option<&str>,
         telemetry: Option<&str>,
     ) -> Self {
         let do_not_track = do_not_track.is_some_and(|v| !matches!(v.trim(), "" | "0"));
-        if do_not_track || no_telemetry || config == Some(false) {
+        if do_not_track || no_telemetry {
             return Self::Off;
         }
-        match telemetry.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-            Some("off") => Self::Off,
-            Some("debug") => Self::Debug,
-            _ => Self::On,
+        let env = telemetry.and_then(Self::parse);
+        config.unwrap_or(Self::On).min(env.unwrap_or(Self::On))
+    }
+}
+
+impl Serialize for Switch {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+/// `on`, `off` or `debug`; `true` and `false` still mean `on` and `off`.
+impl<'de> Deserialize<'de> for Switch {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = Switch;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("`on`, `off` or `debug`")
+            }
+
+            fn visit_bool<E>(self, on: bool) -> Result<Switch, E> {
+                Ok(if on { Switch::On } else { Switch::Off })
+            }
+
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Switch, E> {
+                Switch::parse(text)
+                    .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(text), &self))
+            }
         }
+
+        deserializer.deserialize_any(Visitor)
     }
 }
 
@@ -391,9 +443,9 @@ mod tests {
     fn failed_checks_send_their_codes_and_none_of_their_values() {
         let findings = [
             Finding::DiskLow {
-                free_tenths_gib: 31,
+                free_bytes: 3_250_586 * 1024,
                 path: "/var/lib/secret-name".to_owned(),
-                needed_gib: 10,
+                needed_bytes: 10 << 30,
             },
             Finding::SwapOn,
         ];
@@ -445,8 +497,24 @@ mod tests {
     fn any_opt_out_turns_it_off_and_debug_only_prints() {
         let resolve = Switch::resolve;
         assert_eq!(resolve(None, false, None, None), Switch::On);
-        assert_eq!(resolve(Some(true), false, Some("0"), Some("")), Switch::On);
-        assert_eq!(resolve(Some(false), false, None, None), Switch::Off);
+        assert_eq!(
+            resolve(Some(Switch::On), false, Some("0"), Some("")),
+            Switch::On
+        );
+        assert_eq!(resolve(Some(Switch::Off), false, None, None), Switch::Off);
+        assert_eq!(
+            resolve(Some(Switch::Debug), false, None, None),
+            Switch::Debug
+        );
+        assert_eq!(
+            resolve(Some(Switch::Debug), false, None, Some("off")),
+            Switch::Off
+        );
+        assert_eq!(
+            resolve(Some(Switch::On), false, None, Some("debug")),
+            Switch::Debug
+        );
+        assert_eq!(resolve(None, false, None, Some("nonsense")), Switch::On);
         assert_eq!(resolve(None, true, None, None), Switch::Off);
         assert_eq!(resolve(None, false, Some("1"), Some("debug")), Switch::Off);
         assert_eq!(resolve(None, false, Some("true"), None), Switch::Off);

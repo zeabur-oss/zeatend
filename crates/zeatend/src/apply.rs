@@ -436,10 +436,21 @@ pub(crate) fn file_sha256(path: &Path) -> Result<Option<String>, InstallError> {
     }
 }
 
-/// The part of a plan file that `apply --plan` reads.
+/// The part of a plan file that `apply --plan` reads. The host's memory in bytes is only there to
+/// refuse a plan from a zeatend that wrote sizes in MiB.
 #[derive(serde::Deserialize)]
 struct Reviewed {
+    #[expect(dead_code, reason = "read to refuse a plan file of an older zeatend")]
+    facts: ReviewedFacts,
     preconditions: Preconditions,
+}
+
+/// The part of a plan's `facts` that tells which zeatend wrote it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedFacts {
+    #[expect(dead_code, reason = "read to refuse a plan file of an older zeatend")]
+    memory_bytes: u64,
 }
 
 /// The preconditions in a file that `plan --json` printed.
@@ -875,7 +886,7 @@ mod tests {
             hostname: "vps-1".to_owned(),
             node_name: None,
             host_hex: "a1b2c3".to_owned(),
-            memory_mib: 8192,
+            memory_bytes: 8192 << 20,
             node_ips: Vec::new(),
             external_ips: Vec::new(),
             record: None,
@@ -918,6 +929,18 @@ mod tests {
             read_reviewed(&plan_file),
             Err(InstallError::NotPlan { .. })
         ));
+
+        let older = serde_json::to_string(&plan)
+            .unwrap()
+            .replace("\"memoryBytes\"", "\"memoryMib\"");
+        fs::write(&plan_file, older).unwrap();
+        let Err(refused) = read_reviewed(&plan_file) else {
+            panic!("a plan file with sizes in MiB was accepted");
+        };
+        assert!(
+            refused.to_string().contains("zeatend plan --json"),
+            "{refused}"
+        );
     }
 
     #[test]

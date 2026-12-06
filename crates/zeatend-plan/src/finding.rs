@@ -6,7 +6,8 @@ use serde::Serialize;
 
 use crate::cluster::{Distribution, PortUse, Rancher};
 use crate::longhorn::Need;
-use crate::tuning::{GoMemory, MemoryPreset};
+use crate::size::serialize_us_as_ms;
+use crate::tuning::{GoMemory, MemoryPreset, serialize_preset_in_bytes};
 
 /// How a finding weighs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -109,8 +110,8 @@ pub struct BusyPort {
 pub struct Kept {
     /// The node.
     pub name: String,
-    /// Its memory less what pods may take, in MiB.
-    pub mib: u64,
+    /// Its memory less what pods may take, in bytes.
+    pub kept_bytes: u64,
 }
 
 /// What a check of the host or a plan found. Serialized with the finding's key as `code` and
@@ -154,8 +155,8 @@ pub enum Finding {
     /// The kernel keeps memory for a crash kernel.
     #[serde(rename = "crash.kept")]
     CrashKept {
-        /// The memory kept, in MiB.
-        mib: u64,
+        /// The memory kept, in bytes.
+        kept_bytes: u64,
     },
     /// No files of another distribution.
     #[serde(rename = "others.none")]
@@ -187,28 +188,28 @@ pub enum Finding {
     /// Less free space than the cluster needs.
     #[serde(rename = "disk.low")]
     DiskLow {
-        /// The free space in tenths of a GiB, rounded down.
-        free_tenths_gib: u64,
+        /// The free space in bytes.
+        free_bytes: u64,
         /// Where it was read.
         path: String,
-        /// The least the cluster needs, in GiB.
-        needed_gib: u64,
+        /// The least the cluster needs, in bytes.
+        needed_bytes: u64,
     },
     /// Enough free space, but little room for growth.
     #[serde(rename = "disk.tight")]
     DiskTight {
-        /// The free space in tenths of a GiB, rounded down.
-        free_tenths_gib: u64,
+        /// The free space in bytes.
+        free_bytes: u64,
         /// Where it was read.
         path: String,
-        /// The free space that leaves room, in GiB.
-        roomy_gib: u64,
+        /// The free space that leaves room, in bytes.
+        roomy_bytes: u64,
     },
     /// Room to spare.
     #[serde(rename = "disk.ok")]
     DiskOk {
-        /// The free space in tenths of a GiB, rounded down.
-        free_tenths_gib: u64,
+        /// The free space in bytes.
+        free_bytes: u64,
         /// Where it was read.
         path: String,
     },
@@ -411,8 +412,8 @@ pub enum Finding {
     ReservesLow {
         /// The nodes, with what each keeps.
         nodes: Vec<Kept>,
-        /// What the OS needs at idle, in MiB.
-        needed_mib: u64,
+        /// What the OS needs at idle, in bytes.
+        needed_bytes: u64,
         /// The cluster's distribution, which says how to set them.
         distribution: Distribution,
     },
@@ -434,6 +435,7 @@ pub enum Finding {
         /// What the metrics show.
         memory: GoMemory,
         /// The smallest preset that fits.
+        #[serde(serialize_with = "serialize_preset_in_bytes")]
         suggested: MemoryPreset,
     },
     /// The metrics of `k3s server` cannot be read.
@@ -457,10 +459,10 @@ pub enum Finding {
     /// The host has less memory than the distribution needs.
     #[serde(rename = "memory.low")]
     MemoryLow {
-        /// The host's memory, in MiB.
-        have_mib: u64,
-        /// What the distribution needs, in MiB.
-        min_mib: u64,
+        /// The host's memory, in bytes.
+        have_bytes: u64,
+        /// What the distribution needs, in bytes.
+        min_bytes: u64,
         /// The distribution.
         distribution: Distribution,
     },
@@ -484,7 +486,8 @@ pub enum Finding {
     /// The server is farther than one region allows.
     #[serde(rename = "join.rtt.high")]
     ServerFar {
-        /// The median round trip, in microseconds.
+        /// The median round trip, in microseconds; `medianMs` in the JSON, in milliseconds.
+        #[serde(rename = "medianMs", serialize_with = "serialize_us_as_ms")]
         median_us: u64,
         /// How many connections were timed.
         samples: usize,
@@ -494,7 +497,8 @@ pub enum Finding {
     /// The server is so far that the cluster will be slow and unstable.
     #[serde(rename = "join.rtt.critical")]
     ServerTooFar {
-        /// The median round trip, in microseconds.
+        /// The median round trip, in microseconds; `medianMs` in the JSON, in milliseconds.
+        #[serde(rename = "medianMs", serialize_with = "serialize_us_as_ms")]
         median_us: u64,
         /// How many connections were timed.
         samples: usize,
@@ -727,17 +731,32 @@ mod tests {
         let check = |finding| serde_json::to_value(Check::from(finding)).unwrap();
         assert_eq!(
             check(Finding::DiskLow {
-                free_tenths_gib: 31,
+                free_bytes: 3_250_586 * 1024,
                 path: "/var/lib".to_owned(),
-                needed_gib: 10,
+                needed_bytes: 10 << 30,
             }),
             serde_json::json!({
                 "name": "diskSpace",
                 "status": "fail",
                 "code": "disk.low",
-                "freeTenthsGib": 31,
+                "freeBytes": 3_328_600_064_u64,
                 "path": "/var/lib",
-                "neededGib": 10,
+                "neededBytes": 10_737_418_240_u64,
+            })
+        );
+        assert_eq!(
+            check(Finding::MemoryLow {
+                have_bytes: 1024 << 20,
+                min_bytes: 1900 << 20,
+                distribution: Distribution::K3s,
+            }),
+            serde_json::json!({
+                "name": "memory",
+                "status": "warn",
+                "code": "memory.low",
+                "haveBytes": 1024 << 20,
+                "minBytes": 1900 << 20,
+                "distribution": "k3s",
             })
         );
         assert_eq!(
@@ -770,6 +789,29 @@ mod tests {
                 "status": "warn",
                 "code": "others.found",
                 "found": [{"distribution": "K3s", "path": "/etc/rancher/k3s"}],
+            })
+        );
+        let suggested = serde_json::to_value(Finding::GomemlimitBinding {
+            memory: GoMemory {
+                live_bytes: 1 << 30,
+                goal_bytes: 1 << 30,
+                limit_bytes: 1 << 30,
+                other_bytes: 0,
+                limiter_cycle: 0,
+            },
+            suggested: MemoryPreset::Custom {
+                kube_reserved_mib: 4051,
+                gomemlimit_mib: 2954,
+            },
+        })
+        .unwrap();
+        assert_eq!(suggested["memory"]["liveBytes"], 1 << 30);
+        assert_eq!(
+            suggested["suggested"],
+            serde_json::json!({
+                "preset": "custom",
+                "kubeReservedBytes": 4051_u64 << 20,
+                "gomemlimitBytes": 2954_u64 << 20,
             })
         );
         assert_eq!(

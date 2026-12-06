@@ -5,6 +5,7 @@ use zeatend_plan::finding::{Finding, Status, Topic};
 use zeatend_plan::longhorn::{MODULES_FILE, MULTIPATH_FILE, Need};
 use zeatend_plan::precondition::Stale;
 use zeatend_plan::record::ZEATEND_VERSION;
+use zeatend_plan::size::{to_gib, to_mib};
 use zeatend_plan::steps::Step;
 
 use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
@@ -14,7 +15,10 @@ pub(super) const MESSAGES: Messages = Messages {
     apply_stops: "修好失敗的項目之前，apply 不會繼續執行。",
     host_not_ready: "主機還沒準備好，修好失敗的項目後再執行一次 apply",
     not_plan: |path, reason| {
-        format!("沒有做任何變更：{path} 不是 `zeatend plan --json` 輸出的計畫（{reason}）")
+        format!(
+            "沒有做任何變更：{path} 不是這個版本的 zeatend 輸出的計畫（{reason}），請重新執行 \
+             `zeatend plan --json`，檢查新的計畫"
+        )
     },
     stale,
     doctor_needs_root: "用 root 身分執行 doctor（加上 sudo），檢查需要讀取叢集的檔案和憑證",
@@ -336,10 +340,9 @@ fn finding(finding: &Finding) -> String {
             .to_owned(),
         Finding::SwapUnknown => "無法讀取 /proc/swaps".to_owned(),
         Finding::CrashNone => "核心沒有為 kdump 保留記憶體".to_owned(),
-        Finding::CrashKept { mib } => format!(
+        Finding::CrashKept { kept_bytes } => format!(
             "核心為 kdump 保留了 {mib} MiB 記憶體，執行 sudo apt purge kdump-tools && sudo \
-             update-grub 再重新開機就能釋放"
-        ),
+             update-grub 再重新開機就能釋放", mib = to_mib(*kept_bytes)),
         Finding::OthersNone => "沒有找到".to_owned(),
         Finding::OthersFound { found } => {
             let named: Vec<String> = found
@@ -364,25 +367,23 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::DiskUnknown { path } => format!("無法讀取 {path} 的可用空間"),
         Finding::DiskLow {
-            free_tenths_gib,
+            free_bytes,
             path,
-            needed_gib,
+            needed_bytes,
         } => format!(
             "{path} 只剩 {} GiB 可用空間，叢集的映像檔和資料至少需要 {needed_gib} GiB",
-            gib(*free_tenths_gib)
-        ),
+            gib(*free_bytes), needed_gib = to_gib(*needed_bytes)),
         Finding::DiskTight {
-            free_tenths_gib,
+            free_bytes,
             path,
-            roomy_gib,
+            roomy_bytes,
         } => format!(
             "{path} 有 {} GiB 可用空間，有 {roomy_gib} GiB 以上才能替映像檔、日誌和磁碟區預留空間",
-            gib(*free_tenths_gib)
-        ),
+            gib(*free_bytes), roomy_gib = to_gib(*roomy_bytes)),
         Finding::DiskOk {
-            free_tenths_gib,
+            free_bytes,
             path,
-        } => format!("{path} 有 {} GiB 可用空間", gib(*free_tenths_gib)),
+        } => format!("{path} 有 {} GiB 可用空間", gib(*free_bytes)),
         Finding::CryptYes { paths } => {
             let named: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
             let all = if paths.len() == 1 { "" } else { "都" };
@@ -481,18 +482,19 @@ fn finding(finding: &Finding) -> String {
         ),
         Finding::ReservesLow {
             nodes,
-            needed_mib,
+            needed_bytes,
             distribution,
         } => {
             let kept: Vec<String> = nodes
                 .iter()
-                .map(|k| format!("{} 只有 {} MiB", k.name, k.mib))
+                .map(|k| format!("{} 只有 {} MiB", k.name, to_mib(k.kept_bytes)))
                 .collect();
             format!(
-                "kubelet 不讓 Pod 使用的記憶體：{}，少於系統閒置時需要的 {needed_mib} MiB，Pod \
+                "kubelet 不讓 Pod 使用的記憶體：{}，少於系統閒置時需要的 {} MiB，Pod \
                  可能用掉系統和 kubelet 需要的記憶體（沒有設定 system-reserved 或 \
                  kube-reserved）。{}。",
                 kept.join("、"),
+                to_mib(*needed_bytes),
                 reserves_fix(*distribution)
             )
         }
@@ -501,15 +503,15 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::GomemlimitOk { memory } => format!(
             "k3s server 的 heap 目標是 {} MiB，至少是存活 heap {} MiB 的兩倍，GOMEMLIMIT 為 {} MiB",
-            memory.goal_mib, memory.live_mib, memory.limit_mib
+            to_mib(memory.goal_bytes), to_mib(memory.live_bytes), to_mib(memory.limit_bytes)
         ),
         Finding::GomemlimitBinding { memory, suggested } => format!(
             "GOMEMLIMIT 限制了 heap 的成長：k3s server 的存活 heap 是 {} MiB，heap 目標大小為 {} \
              MiB，上限為 {} MiB{}，所以垃圾回收更頻繁。請在設定檔設定 `{}`，取代原有的 \
              `memory` 設定，再執行 `sudo zeatend apply`，K3s 會重新啟動",
-            memory.live_mib,
-            memory.goal_mib,
-            memory.limit_mib,
+            to_mib(memory.live_bytes),
+            to_mib(memory.goal_bytes),
+            to_mib(memory.limit_bytes),
             if memory.limiter_cycle > 0 {
                 format!("，GC CPU 限制器也在第 {} 次回收時開啟過", memory.limiter_cycle)
             } else {

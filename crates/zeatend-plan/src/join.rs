@@ -13,6 +13,7 @@ use crate::config::{JoinConfig, Role};
 use crate::finding::{Check, Finding};
 use crate::plan::{ClusterPlan, Facts, cluster_plan};
 use crate::precondition::Preconditions;
+use crate::size::serialize_us_as_ms;
 use crate::tuning::{HostTuning, MemoryPreset};
 use crate::upgrade::{self, Kubernetes};
 use crate::{PlanError, node_name, ports};
@@ -81,11 +82,14 @@ pub struct Port {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rtt {
-    /// Median, in microseconds.
+    /// Median, in microseconds; the JSON has it in milliseconds as `medianMs`.
+    #[serde(rename = "medianMs", serialize_with = "serialize_us_as_ms")]
     pub median_us: u64,
-    /// Fastest.
+    /// Fastest; `minMs` in the JSON.
+    #[serde(rename = "minMs", serialize_with = "serialize_us_as_ms")]
     pub min_us: u64,
-    /// Slowest.
+    /// Slowest; `maxMs` in the JSON.
+    #[serde(rename = "maxMs", serialize_with = "serialize_us_as_ms")]
     pub max_us: u64,
     /// How many connections were timed.
     pub samples: usize,
@@ -365,7 +369,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
 
     let tuning = HostTuning::new(
         distribution.into(),
-        MemoryPreset::of(facts.facts.memory_mib),
+        MemoryPreset::of(facts.facts.memory_mib()),
     );
     let (mut host_files, unit) = match join.role {
         Role::Worker => (
@@ -462,7 +466,7 @@ mod tests {
                 hostname: "vps-2".to_owned(),
                 node_name: None,
                 host_hex: "a1b2c3".to_owned(),
-                memory_mib: 4096,
+                memory_bytes: 4096 << 20,
                 node_ips: vec!["10.0.0.6".to_owned(), "fd00::6".to_owned()],
                 external_ips: Vec::new(),
                 record: None,
@@ -501,6 +505,24 @@ mod tests {
         assert_eq!(rtt(&[3, 1, 2, 4]).unwrap().median_us, 2);
         assert_eq!(ms(649), "0.6");
         assert_eq!(ms(12_340), "12.3");
+    }
+
+    #[test]
+    fn round_trips_are_in_milliseconds_in_the_json() {
+        let r = rtt(&[900, 700, 250_000, 800, 600]).unwrap();
+        assert_eq!(
+            serde_json::to_value(r).unwrap(),
+            serde_json::json!({"medianMs": 0.8, "minMs": 0.6, "maxMs": 250.0, "samples": 5})
+        );
+        let far = Finding::ServerFar {
+            median_us: 70_000,
+            samples: 5,
+            port: 6443,
+        };
+        assert_eq!(
+            serde_json::to_value(far).unwrap(),
+            serde_json::json!({"code": "join.rtt.high", "medianMs": 70.0, "samples": 5, "port": 6443})
+        );
     }
 
     #[test]

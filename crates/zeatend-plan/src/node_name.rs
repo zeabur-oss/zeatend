@@ -135,7 +135,7 @@ mod tests {
             hostname: hostname.to_owned(),
             node_name: existing.map(str::to_owned),
             host_hex: "a1b2c3".to_owned(),
-            memory_mib: 4096,
+            memory_bytes: 4096 << 20,
             node_ips: vec!["10.211.55.189".to_owned(), "fd00::5".to_owned()],
             external_ips: Vec::new(),
             record: None,

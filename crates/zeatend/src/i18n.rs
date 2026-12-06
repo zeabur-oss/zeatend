@@ -20,6 +20,7 @@ use unicode_width::UnicodeWidthStr as _;
 use zeatend_plan::cluster::{Distribution, PortUse};
 use zeatend_plan::finding::{Finding, Status, Topic};
 use zeatend_plan::precondition::Stale;
+use zeatend_plan::size::tenths_gib;
 use zeatend_plan::steps::Step;
 
 /// The messages of the output that is English in every language.
@@ -447,8 +448,9 @@ pub(crate) fn duration(screens: &Screens, seconds: u64) -> String {
     (screens.duration)(minutes, &rest)
 }
 
-/// Tenths of a GiB as GiB with one decimal.
-pub(crate) fn gib(tenths: u64) -> String {
+/// A size in bytes as GiB with one decimal, rounded down.
+pub(crate) fn gib(bytes: u64) -> String {
+    let tenths = tenths_gib(bytes);
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
@@ -587,7 +589,9 @@ mod tests {
                     purpose: PortUse::KubernetesApi,
                 }],
             },
-            Finding::CrashKept { mib: 256 },
+            Finding::CrashKept {
+                kept_bytes: 256 << 20,
+            },
         ];
         for lang in Lang::ALL {
             let m = lang.messages();
@@ -674,9 +678,9 @@ mod tests {
             Finding::ReservesLow {
                 nodes: vec![zeatend_plan::finding::Kept {
                     name: "edge-1".to_owned(),
-                    mib: 0,
+                    kept_bytes: 0,
                 }],
-                needed_mib: 512,
+                needed_bytes: 512 << 20,
                 distribution: Distribution::K3s,
             },
         ];
