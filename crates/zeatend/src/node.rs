@@ -103,6 +103,11 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
     if options.role == Role::Server && !nodes.iter().any(crate::join::etcd_member) {
         return Err(InstallError::K3sWithoutEtcd);
     }
+    let own_network = std::fs::read_to_string(zeatend_plan::k3s::CONFIG_FILE)
+        .is_ok_and(|config| zeatend_plan::k3s::runs_own_network(&config));
+    if options.role == Role::Server && distribution == Rancher::K3s && own_network {
+        return Err(InstallError::K3sOwnNetwork);
+    }
     let address = if let Some(address) = &options.address {
         address.clone()
     } else {

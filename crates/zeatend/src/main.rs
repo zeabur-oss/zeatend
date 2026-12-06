@@ -240,6 +240,12 @@ enum InstallError {
          K3s moves the data to embedded etcd when it restarts. Then run node add again"
     )]
     K3sWithoutEtcd,
+    /// `node add --role server` on a K3s cluster that runs a network plugin of its own.
+    #[error(
+        "this K3s cluster runs a network plugin of its own (`flannel-backend: none`), and a server \
+         that joins runs K3s's flannel. Add workers to this cluster instead"
+    )]
+    K3sOwnNetwork,
     /// The host has no node name.
     #[error("this host has no node name: is it a server?")]
     NoNodeName,

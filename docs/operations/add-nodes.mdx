@@ -155,7 +155,7 @@ A K3s server that Zeatend installs keeps the cluster's data in SQLite, and anoth
 clusterInit: true
 ```
 
-`apply` restarts K3s, which moves the data from SQLite to etcd as it starts. The Kubernetes API stops answering for a short time. [Back up](maintain.mdx#back-up) the data before you do this: the move can't be undone. A new cluster can set `clusterInit: true` from the first install.
+`apply` restarts K3s, which moves the data from SQLite to etcd as it starts. The Kubernetes API stops answering for a short time. [Back up](maintain.mdx#back-up) the data before you do this: the move can't be undone. A new cluster can set `clusterInit: true` from the first install. A cluster that an earlier Zeatend installed with a network plugin of its own (`flannel-backend: none` in `/etc/rancher/k3s/config.yaml`) takes workers only: a server that joins runs K3s's flannel.
 
 Then add servers as above. Each new server joins etcd through the server that `zeatend node add` ran on. Give every server the same `disable` and `apiServer` values: `zeatend node add` prints them. If clients reach the API server at a DNS name, add it to `host.tlsSan` on every server.
 

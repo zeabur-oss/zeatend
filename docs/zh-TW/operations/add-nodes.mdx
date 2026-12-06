@@ -155,7 +155,7 @@ Zeatend 安裝的 K3s 伺服器把叢集資料存在 SQLite，而其他伺服器
 clusterInit: true
 ```
 
-`apply` 會重新啟動 K3s，K3s 啟動時會把資料從 SQLite 移到 etcd，Kubernetes API 會短暫沒有回應。這個動作無法復原，請先[備份](maintain.mdx#備份)資料。新叢集也可以在第一次安裝時就設定 `clusterInit: true`。
+`apply` 會重新啟動 K3s，K3s 啟動時會把資料從 SQLite 移到 etcd，Kubernetes API 會短暫沒有回應。這個動作無法復原，請先[備份](maintain.mdx#備份)資料。新叢集也可以在第一次安裝時就設定 `clusterInit: true`。舊版 Zeatend 用自己的網路外掛安裝的叢集（`/etc/rancher/k3s/config.yaml` 裡有 `flannel-backend: none`）只能加入工作節點，因為加入的伺服器會執行 K3s 內建的 flannel。
 
 接著照上面的步驟新增伺服器。每台新伺服器都會透過執行 `zeatend node add` 的那台伺服器加入 etcd。所有伺服器的 `disable` 和 `apiServer` 都要相同，`zeatend node add` 會把它們印出來。如果用戶端用 DNS 名稱連到 API 伺服器，請在每台伺服器的 `host.tlsSan` 加上這個名稱。
 
