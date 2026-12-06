@@ -48,7 +48,7 @@ Prints the configuration and commands that join a new server to this K3s or RKE2
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--role <role>` | `worker` | `worker`, or on RKE2 `server`. |
+| `--role <role>` | `worker` | `worker` or `server`. On K3s, a server joins only a cluster on etcd; see [Add K3s servers](../operations/add-nodes.mdx#add-k3s-servers). |
 | `--address <address>` | This node's `InternalIP` | The address the new server reaches this one at. |
 | `--ttl <time>` | `1h` | How long a worker's token joins nodes, such as `30m` or `2h`; from `1m` to `24h`. |
 

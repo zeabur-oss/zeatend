@@ -288,6 +288,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
             tls_san: config.host.tls_san.clone(),
             tuning,
             own_network: rancher == Rancher::K3s && facts.k3s_own_network,
+            cluster_init: config.cluster_init,
             disable: config.disable.clone(),
             api_server: config.api_server.clone(),
         })?;

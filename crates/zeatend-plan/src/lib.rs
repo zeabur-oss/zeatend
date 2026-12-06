@@ -85,13 +85,6 @@ pub enum PlanError {
          needs the cluster's server token"
     )]
     BootstrapTokenForServer,
-    /// A second server was asked of K3s, which runs one.
-    #[error(
-        "configuration: join.role: server: K3s runs one server with SQLite and takes workers only. \
-         For a control plane that survives losing a server, install RKE2 (`distribution: rke2`) \
-         on three servers"
-    )]
-    SecondServer,
     /// An `apply` would install an older release than the host runs.
     #[error(
         "this host runs {title} {installed}, and the plan installs the older {planned}. zeatend \

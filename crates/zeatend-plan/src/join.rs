@@ -1,5 +1,5 @@
-//! The plan of a node joining an existing cluster: K3s or RKE2 only, as an agent (worker) or, on
-//! RKE2, a server, with what the joining VM measured about its distance to the server.
+//! The plan of a node joining an existing cluster: K3s or RKE2 only, as an agent (worker) or a
+//! server, with what the joining VM measured about its distance to the server.
 //!
 //! Every node of a cluster belongs at one provider in one region. etcd waits for a majority on
 //! every write, the kubelet and the API server talk constantly, and volumes are local, so a node
@@ -326,8 +326,7 @@ fn canal_iface(distribution: Rancher, config: &JoinConfig, facts: &Facts) -> Opt
 ///
 /// # Errors
 ///
-/// When a newer zeatend applied, the architecture has no release, K3s is asked for a second
-/// server, the node name cannot be used, or the plan would downgrade the release, skip a
+/// When a newer zeatend applied, the architecture has no release, the node name cannot be used, or the plan would downgrade the release, skip a
 /// Kubernetes minor version or run a worker newer than the API server (see [`crate::upgrade`]).
 pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanError> {
     facts.facts.check_zeatend_version()?;
@@ -372,13 +371,14 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
             distribution.agent_files(&tuning)?,
             distribution.distribution().layout().unit(Role::Worker),
         ),
-        Role::Server if !distribution.takes_servers() => return Err(PlanError::SecondServer),
         Role::Server => (
             distribution.server_files(&cluster::Options {
                 tls_san: config.host.tls_san.clone(),
                 tuning,
-                // Only RKE2 takes a second server, and it always runs Canal.
+                // The servers zeatend installs run the packaged network.
                 own_network: false,
+                // A joining server reads the cluster's etcd members from the server it joins.
+                cluster_init: false,
                 disable: config.disable.clone(),
                 api_server: config.api_server.clone(),
             })?,
@@ -712,6 +712,40 @@ mod tests {
         let config: serde_json::Value = serde_saphyr::from_str(&config.content).unwrap();
         assert_eq!(config["tls-san"], serde_json::json!(["k8s.example.com"]));
         assert!(p.ports.iter().any(|port| port.number == 2380));
+    }
+
+    #[test]
+    fn a_k3s_server_joins_the_etcd_of_the_server_it_names() {
+        let yaml = "join:\n  server: https://10.0.0.5:6443\n  role: server\n  tokenFile: /t\n";
+        let Document::Join(c) = Document::parse(yaml).unwrap() else {
+            panic!("not a join");
+        };
+        let mut read = facts(&[500; 5]);
+        read.ports = vec![(6443, true), (10250, true), (2379, true), (2380, true)];
+        let p = plan(&c, &read).unwrap();
+        assert_eq!(p.unit, "k3s");
+        assert!(findings(&p).contains(&&Finding::ServersHa));
+        let config = |path: &str| -> serde_json::Value {
+            let file = p.host_files.iter().find(|f| f.path == path).unwrap();
+            serde_saphyr::from_str(&file.content).unwrap()
+        };
+        let main = config("/etc/rancher/k3s/config.yaml");
+        assert_eq!(main["secrets-encryption"], true);
+        assert_eq!(main["cluster-init"], serde_json::Value::Null);
+        assert_eq!(
+            config("/etc/rancher/k3s/config.yaml.d/10-join.yaml")["server"],
+            "https://10.0.0.5:6443"
+        );
+        assert_eq!(
+            p.ports.iter().map(|p| (p.number, p.open)).collect::<Vec<_>>(),
+            [
+                (6443, Some(true)),
+                (10250, Some(true)),
+                (2379, Some(true)),
+                (2380, Some(true)),
+                (8472, None)
+            ]
+        );
     }
 
     #[test]

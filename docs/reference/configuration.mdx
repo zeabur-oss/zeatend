@@ -42,6 +42,7 @@ apiServer:
 | `host.nodeName` | The host name | The node's name in Kubernetes. |
 | `host.requireEncryptedDisk` | `false` | Stop the install when the cluster's data isn't on an encrypted disk. |
 | `storage.longhorn` | `false` | Prepare the node for Longhorn; see [Longhorn](#longhorn). K3s and RKE2 only. |
+| `clusterInit` | `false` | `true` keeps the cluster's data in embedded etcd instead of SQLite, so that more servers can join. On an installed server, the next `apply` moves the data to etcd. See [Add K3s servers](../operations/add-nodes.mdx#add-k3s-servers). K3s only. |
 | `memory.preset` | From the host's memory | `small`, `medium`, `large` or `custom`: the memory kept for K3s; see [Memory preset](#memory-preset). K3s only. |
 | `telemetry` | `true` | `false` turns off the [experience program](telemetry.mdx). |
 
@@ -105,11 +106,11 @@ join:
 | `distribution` | `k3s` or `rke2`, the cluster's distribution. |
 | `version` | The cluster's release, when it isn't the one Zeatend pins. |
 | `join.server` | `https://<address>:6443` on K3s, `https://<address>:9345` on RKE2. |
-| `join.role` | `worker`, the default, or on RKE2 `server`. |
+| `join.role` | `worker`, the default, or `server`. |
 | `join.token` | The join token. The file must then be mode 0600. |
 | `join.tokenFile` | A file, mode 0600, that holds the join token. Use it instead of `join.token`. |
 | `join.nodeNames` | The names of the cluster's nodes, so this node takes a different name. |
-| `disable`, `apiServer` | RKE2 servers only. Give every server the same values, because each one deploys the packaged components and runs an API server. |
+| `disable`, `apiServer` | Servers only. Give every server the same values, because each one deploys the packaged components and runs an API server. |
 | `network` | As for the first server. On RKE2, give every node the same interface. `zeatend node add` doesn't print it. |
 | `host` | As for the first server. `tlsSan` applies to servers only. |
 | `storage` | `zeatend node add` turns on `storage.longhorn`. |

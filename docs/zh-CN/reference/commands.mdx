@@ -48,7 +48,7 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 | 选项 | 默认值 | 含义 |
 | --- | --- | --- |
-| `--role <role>` | `worker` | `worker`，RKE2 还支持 `server`。 |
+| `--role <role>` | `worker` | `worker` 或 `server`。K3s 的服务器节点只能加入使用 etcd 的集群，详见[添加 K3s 服务器节点](../operations/add-nodes.mdx#添加-k3s-服务器节点)。 |
 | `--address <address>` | 当前节点的 `InternalIP` | 新服务器连接当前服务器时使用的地址。 |
 | `--ttl <time>` | `1h` | 工作节点令牌允许节点加入的有效期，例如 `30m` 或 `2h`；范围是 `1m` 到 `24h`。 |
 

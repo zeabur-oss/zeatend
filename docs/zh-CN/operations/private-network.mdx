@@ -116,7 +116,7 @@ Zeatend 不会把已安装集群的节点从一个网络迁移到另一个网络
 <Steps>
 <Step>
 
-### 迁移 K3s 服务器
+### 迁移使用 SQLite 的 K3s 服务器
 
 在服务器的 `/etc/zeatend/config.yaml` 里加上 `network.interface`，先运行 `sudo zeatend plan`，再运行 `sudo zeatend apply`。Zeatend 会重新写入 `config.yaml.d/20-node-ip.yaml` 并重启 K3s。在 `INTERNAL-IP` 列确认新地址：
 
@@ -134,9 +134,9 @@ sudo kubectl get nodes -o wide
 </Step>
 <Step>
 
-### 替换 RKE2 服务器
+### 替换使用 etcd 的服务器
 
-RKE2 服务器同时是 etcd 成员，而 Zeatend 不会把 etcd 成员迁移到新地址。因此要一次替换一台服务器：加入一台配置了 `network.interface` 的新服务器，等它进入 `Ready` 状态，再[移除一台旧服务器](add-nodes.mdx)。替换期间至少保留三台服务器，etcd 才能保持多数。RKE2 的工作节点按 K3s 的方式迁移即可。
+每台 RKE2 服务器，以及使用 etcd 的 K3s 集群中的每台服务器，同时也是 etcd 成员，而 Zeatend 不会把 etcd 成员迁移到新地址。因此要一次替换一台服务器：加入一台配置了 `network.interface` 的新服务器，等它进入 `Ready` 状态，再[移除一台旧服务器](add-nodes.mdx)。替换期间至少保留三台服务器，etcd 才能保持多数。这些集群的工作节点按上面的方式迁移即可。
 
 </Step>
 </Steps>

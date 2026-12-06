@@ -103,7 +103,7 @@ enum NodeCommand {
     /// Print the configuration and commands that join a new VM to this cluster, with a join
     /// token. The new VM's `zeatend plan` checks the ports and the distance to this server first.
     Add {
-        /// What the new VM runs: a worker, or on RKE2 another server.
+        /// What the new VM runs: a worker, or another server.
         #[arg(long, value_enum, default_value_t = NodeRole::Worker)]
         role: NodeRole,
         /// The address the new VM reaches this server at; by default this node's `InternalIP`.
@@ -233,6 +233,13 @@ enum InstallError {
     /// `node add` on a host without an admin kubeconfig of K3s or RKE2.
     #[error("no K3s or RKE2 admin kubeconfig here: run node add on a server of the cluster")]
     NotAServer,
+    /// `node add --role server` on a K3s cluster without etcd.
+    #[error(
+        "this K3s cluster keeps its data in SQLite, and a server joins only a cluster on etcd. Add \
+         `clusterInit: true` to the zeatend configuration of this server and run `zeatend apply`: \
+         K3s moves the data to embedded etcd when it restarts. Then run node add again"
+    )]
+    K3sWithoutEtcd,
     /// The host has no node name.
     #[error("this host has no node name: is it a server?")]
     NoNodeName,

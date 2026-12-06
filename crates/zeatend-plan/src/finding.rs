@@ -416,6 +416,26 @@ pub enum Finding {
         /// The cluster's distribution, which says how to set them.
         distribution: Distribution,
     },
+    /// The nodes of every etcd member are Ready, and the members are three or more.
+    #[serde(rename = "etcd.ready")]
+    EtcdReady {
+        /// The nodes that run a member.
+        members: Vec<String>,
+    },
+    /// etcd has two members: losing either one stops the control plane.
+    #[serde(rename = "etcd.two")]
+    EtcdTwo {
+        /// The nodes that run a member.
+        members: Vec<String>,
+    },
+    /// The nodes of some etcd members are not Ready.
+    #[serde(rename = "etcd.down")]
+    EtcdDown {
+        /// The nodes that are not Ready.
+        down: Vec<String>,
+        /// How many members etcd has.
+        members: usize,
+    },
     /// A node reports no memory that can be read.
     #[serde(rename = "reserves.unknown")]
     ReservesUnknown {
@@ -547,6 +567,12 @@ pub enum Finding {
     NodeNameLocalhost,
 }
 
+/// How many etcd members must run for etcd to take writes: a majority of `members`.
+#[must_use]
+pub const fn etcd_quorum(members: usize) -> usize {
+    members / 2 + 1
+}
+
 impl Finding {
     /// What it is about.
     #[must_use]
@@ -596,7 +622,10 @@ impl Finding {
             Self::ServerPortsClosed { .. } | Self::JoinPorts { .. } | Self::UdpUnchecked { .. } => {
                 Topic::Firewall
             }
-            Self::ServersHa => Topic::HighAvailability,
+            Self::ServersHa
+            | Self::EtcdReady { .. }
+            | Self::EtcdTwo { .. }
+            | Self::EtcdDown { .. } => Topic::HighAvailability,
             Self::LocalStorage | Self::LonghornReady | Self::LonghornMissing { .. } => {
                 Topic::Storage
             }
@@ -632,6 +661,7 @@ impl Finding {
             | Self::RecordOk { .. }
             | Self::NodesReady { .. }
             | Self::ReservesSet { .. }
+            | Self::EtcdReady { .. }
             | Self::SecretsEncrypted { .. }
             | Self::GomemlimitOk { .. }
             | Self::LonghornReady
@@ -654,6 +684,8 @@ impl Finding {
             | Self::RecordNewer { .. }
             | Self::ReservesLow { .. }
             | Self::ReservesUnknown { .. }
+            | Self::EtcdTwo { .. }
+            | Self::EtcdDown { .. }
             | Self::GomemlimitBinding { .. }
             | Self::GomemlimitUnknown { .. }
             | Self::MemoryLow { .. }

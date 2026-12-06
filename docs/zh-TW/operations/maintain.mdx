@@ -22,6 +22,7 @@ sudo zeatend doctor
 | 安裝紀錄 | Zeatend 是否已寫入安裝紀錄，且紀錄並非來自更新版本的 Zeatend。 |
 | 節點 | 所有節點是否都是 `Ready`。工作節點只檢查自己的節點。 |
 | kubelet 保留量 | kubelet 是否為系統保留足夠記憶體，不讓副本使用。 |
+| etcd | 在有兩個以上 etcd 成員的叢集中，從伺服器檢查各成員的節點是否 `Ready`，以及一個成員停機時 etcd 是否仍有過半數。 |
 | GOMEMLIMIT | 在 K3s 伺服器上，`GOMEMLIMIT` 是否讓 `k3s server` 的 heap 有空間長到存活物件的兩倍。 |
 | 機密變數加密 | 在 K3s 或 RKE2 伺服器上，API 伺服器是否加密儲存機密變數。 |
 
@@ -114,7 +115,7 @@ Zeatend 不會建立備份。需要備份兩部分：叢集的資料儲存區，
 
 | 發行版 | 資料儲存區 | 備份方式 |
 | --- | --- | --- |
-| K3s | 位於 `/var/lib/rancher/k3s/server/db/` 的 SQLite | 備份該資料夾與權杖 `/var/lib/rancher/k3s/server/token`。 |
+| K3s | 位於 `/var/lib/rancher/k3s/server/db/` 的 SQLite；設定 `clusterInit` 後改用 etcd，每台伺服器在 00:00 和 12:00 各拍一次快照，保留 5 份，位於 `/var/lib/rancher/k3s/server/db/snapshots/`。 | SQLite：備份該資料夾與權杖 `/var/lib/rancher/k3s/server/token`。etcd：把快照和權杖複製到伺服器以外的地方；`sudo k3s etcd-snapshot save` 會立即拍一份。 |
 | RKE2 | etcd。每台伺服器會在 00:00 和 12:00 建立快照，保留 5 份，存放在 `/var/lib/rancher/rke2/server/db/snapshots/`。 | 把快照與權杖 `/var/lib/rancher/rke2/server/token` 複製到伺服器外。`sudo rke2 etcd-snapshot save` 可立即建立一份快照。 |
 | KubeSolo | 位於 `/var/lib/kubesolo/kine/db/` 的 SQLite | 停止 KubeSolo 後，備份 `/var/lib/kubesolo`，其中也包含憑證。 |
 

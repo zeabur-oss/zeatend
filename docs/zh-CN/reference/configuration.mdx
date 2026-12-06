@@ -42,6 +42,7 @@ apiServer:
 | `host.nodeName` | 主机名 | 节点在 Kubernetes 中的名称。 |
 | `host.requireEncryptedDisk` | `false` | 集群数据不在加密磁盘上时，停止安装。 |
 | `storage.longhorn` | `false` | 为 Longhorn 准备节点，详见 [Longhorn](#longhorn)。仅限 K3s 和 RKE2。 |
+| `clusterInit` | `false` | 设为 `true` 时，集群数据改存在内嵌 etcd 而不是 SQLite，其他服务器才能加入。已安装的服务器会在下次 `apply` 时把数据迁移到 etcd。详见[添加 K3s 服务器节点](../operations/add-nodes.mdx#添加-k3s-服务器节点)。仅限 K3s。 |
 | `memory.preset` | 按主机内存决定 | `small`、`medium`、`large` 或 `custom`，决定留给 K3s 的内存，详见[内存预设](#内存预设)。仅限 K3s。 |
 | `telemetry` | `true` | 设为 `false` 会关闭[体验计划](telemetry.mdx)。 |
 
@@ -105,11 +106,11 @@ join:
 | `distribution` | 集群使用的发行版，`k3s` 或 `rke2`。 |
 | `version` | 集群版本与 Zeatend 固定的版本不同时，填写集群版本。 |
 | `join.server` | K3s 使用 `https://<address>:6443`，RKE2 使用 `https://<address>:9345`。 |
-| `join.role` | 默认为 `worker`，RKE2 还支持 `server`。 |
+| `join.role` | 默认为 `worker`，也支持 `server`。 |
 | `join.token` | 加入令牌。使用此设置时，配置文件的权限必须为 0600。 |
 | `join.tokenFile` | 存放加入令牌的文件，权限为 0600。用此设置替代 `join.token`。 |
 | `join.nodeNames` | 集群已有节点的名称，当前节点会避开这些名称。 |
-| `disable`、`apiServer` | 仅适用于 RKE2 服务器节点。每台服务器都会部署内置组件并运行 API 服务器，因此所有服务器必须使用相同的值。 |
+| `disable`、`apiServer` | 仅适用于服务器节点。每台服务器都会部署内置组件并运行 API 服务器，因此所有服务器必须使用相同的值。 |
 | `network` | 与第一台服务器相同。RKE2 的每个节点要配置相同的接口。`zeatend node add` 不会输出这一段。 |
 | `host` | 与第一台服务器相同。`tlsSan` 仅适用于服务器节点。 |
 | `storage` | `zeatend node add` 会开启 `storage.longhorn`。 |

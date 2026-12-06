@@ -48,7 +48,7 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 | 旗標 | 預設值 | 說明 |
 | --- | --- | --- |
-| `--role <role>` | `worker` | `worker`，RKE2 也可以用 `server`。 |
+| `--role <role>` | `worker` | `worker` 或 `server`。K3s 的伺服器只能加入使用 etcd 的叢集，詳見[新增 K3s 伺服器](../operations/add-nodes.mdx#新增-k3s-伺服器)。 |
 | `--address <address>` | 這個節點的 `InternalIP` | 新伺服器連到這台伺服器時使用的位址。 |
 | `--ttl <time>` | `1h` | 工作節點權杖可供節點加入的有效時間，例如 `30m` 或 `2h`；範圍為 `1m` 到 `24h`。 |
 

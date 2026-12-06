@@ -42,6 +42,7 @@ apiServer:
 | `host.nodeName` | 主機名稱 | 節點在 Kubernetes 裡的名稱。 |
 | `host.requireEncryptedDisk` | `false` | 如果叢集資料不在加密磁碟上，就停止安裝。 |
 | `storage.longhorn` | `false` | 替 Longhorn 準備節點，詳見 [Longhorn](#longhorn)。僅限 K3s 和 RKE2。 |
+| `clusterInit` | `false` | 設為 `true` 時，叢集資料改存在內嵌 etcd 而非 SQLite，其他伺服器才能加入。已安裝的伺服器會在下次 `apply` 時把資料移到 etcd。詳見[新增 K3s 伺服器](../operations/add-nodes.mdx#新增-k3s-伺服器)。僅限 K3s。 |
 | `memory.preset` | 依主機記憶體決定 | `small`、`medium`、`large` 或 `custom`，決定留給 K3s 的記憶體，詳見[記憶體預設組合](#記憶體預設組合)。僅限 K3s。 |
 | `telemetry` | `true` | 設成 `false` 會關閉[體驗計畫](telemetry.mdx)。 |
 
@@ -105,11 +106,11 @@ join:
 | `distribution` | 叢集使用的發行版，為 `k3s` 或 `rke2`。 |
 | `version` | 如果叢集的發行版本與 Zeatend 固定使用的版本不同，填入叢集的版本。 |
 | `join.server` | K3s 使用 `https://<address>:6443`，RKE2 使用 `https://<address>:9345`。 |
-| `join.role` | 預設為 `worker`，RKE2 也可以用 `server`。 |
+| `join.role` | 預設為 `worker`，也可以用 `server`。 |
 | `join.token` | 加入權杖。使用這個設定時，設定檔的權限必須為 0600。 |
 | `join.tokenFile` | 存放加入權杖的檔案，權限為 0600。用這個設定取代 `join.token`。 |
 | `join.nodeNames` | 叢集裡已有的節點名稱，讓這個節點選用其他名稱。 |
-| `disable`, `apiServer` | 僅限 RKE2 伺服器。每台伺服器都會部署內附元件並執行 API 伺服器，請為所有伺服器設定相同的值。 |
+| `disable`, `apiServer` | 僅限伺服器。每台伺服器都會部署內附元件並執行 API 伺服器，請為所有伺服器設定相同的值。 |
 | `network` | 與第一台伺服器相同。RKE2 的每個節點要設定相同的介面。`zeatend node add` 不會輸出這個區段。 |
 | `host` | 與第一台伺服器相同。`tlsSan` 只適用於伺服器。 |
 | `storage` | `zeatend node add` 會開啟 `storage.longhorn`。 |

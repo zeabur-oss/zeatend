@@ -1,9 +1,10 @@
 //! `node add`, run on a server of a K3s or RKE2 cluster: what a new VM needs to join it.
 //!
 //! A worker gets a bootstrap token that expires, made by `k3s token create` or
-//! `rke2 token create` (<https://docs.k3s.io/cli/token>). An RKE2 server gets the cluster's server
-//! token, which a bootstrap token cannot replace. K3s takes workers only. The new VM's own
-//! `zeatend plan` then checks the ports and the round-trip time to this server before it joins.
+//! `rke2 token create` (<https://docs.k3s.io/cli/token>). A server gets the cluster's server token,
+//! which a bootstrap token cannot replace. A K3s server joins only a cluster on etcd
+//! (<https://docs.k3s.io/datastore/ha-embedded>). The new VM's own `zeatend plan` then checks the
+//! ports and the round-trip time to this server before it joins.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -95,13 +96,13 @@ fn server_distribution() -> Result<Rancher, InstallError> {
 
 pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
     let distribution = server_distribution()?;
-    if options.role == Role::Server && !distribution.takes_servers() {
-        return Err(PlanError::SecondServer.into());
-    }
     let layout = distribution.distribution().layout();
     let kubectl = Kubectl::admin(distribution.distribution());
     let nodes: List<Node> = kubectl.raw("/api/v1/nodes").await?;
     let nodes = nodes.items;
+    if options.role == Role::Server && !nodes.iter().any(crate::join::etcd_member) {
+        return Err(InstallError::K3sWithoutEtcd);
+    }
     let address = if let Some(address) = &options.address {
         address.clone()
     } else {

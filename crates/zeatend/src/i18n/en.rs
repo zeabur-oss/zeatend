@@ -1,7 +1,7 @@
 //! English.
 
 use zeatend_plan::cluster::{Distribution, PortUse, Rancher};
-use zeatend_plan::finding::{Finding, Status, Topic};
+use zeatend_plan::finding::{Finding, Status, Topic, etcd_quorum};
 use zeatend_plan::join::{RTT_CRITICAL_US, RTT_WARN_US, ms};
 use zeatend_plan::longhorn::{MODULES_FILE, MULTIPATH_FILE, Need};
 use zeatend_plan::precondition::Stale;
@@ -518,6 +518,26 @@ pub(crate) fn finding(finding: &Finding) -> String {
             "the cluster has no nodes; `sudo journalctl -u {unit} -n 100` shows why the kubelet \
              did not register"
         ),
+        Finding::EtcdReady { members } => {
+            let spare = members.len() - etcd_quorum(members.len());
+            format!(
+                "etcd runs on {}, all Ready; the control plane keeps running with {spare} of them \
+                 down",
+                and_list(members)
+            )
+        }
+        Finding::EtcdTwo { members } => format!(
+            "etcd runs on two servers, {}: losing either one stops the control plane. Add a \
+             third server with `zeatend node add --role server`.",
+            and_list(members)
+        ),
+        Finding::EtcdDown { down, members } => format!(
+            "{} {} not Ready: etcd needs {} of its {members} members, and the control plane stops \
+             if fewer run",
+            and_list(down),
+            be(down.len()),
+            etcd_quorum(*members)
+        ),
         Finding::NodesUnknown { reason } => format!("could not read the nodes: {reason}"),
         Finding::ReservesSet { names } => format!(
             "the kubelet on {} keeps at least the memory the OS needs from pods",
@@ -690,9 +710,10 @@ fn join_ports(distribution: Rancher) -> String {
     let (udp, _) = distribution.vxlan();
     match distribution {
         Rancher::K3s => format!(
-            "Allow these between the nodes: TCP 6443 to the server, TCP 10250 and UDP {udp} \
-             (flannel VXLAN) between all nodes. Keep UDP {udp} closed to the internet. A cluster \
-             that an earlier zeatend installed with Calico uses UDP 4789 (Calico VXLAN) instead."
+            "Allow these between the nodes: TCP 6443 to the servers, TCP 10250 and UDP {udp} \
+             (flannel VXLAN) between all nodes, and TCP 2379 and 2380 between servers. Keep UDP \
+             {udp} closed to the internet. A cluster that an earlier zeatend installed with Calico \
+             uses UDP 4789 (Calico VXLAN) instead."
         ),
         Rancher::Rke2 => format!(
             "Allow these between the nodes: TCP 9345 and 6443 to the servers, TCP 10250 and 9099 \
@@ -809,7 +830,7 @@ mod tests {
                 Finding::JoinPorts {
                     distribution: Rancher::K3s,
                 },
-                "Allow these between the nodes: TCP 6443 to the server, TCP 10250 and UDP 8472 (flannel VXLAN) between all nodes. Keep UDP 8472 closed to the internet. A cluster that an earlier zeatend installed with Calico uses UDP 4789 (Calico VXLAN) instead.",
+                "Allow these between the nodes: TCP 6443 to the servers, TCP 10250 and UDP 8472 (flannel VXLAN) between all nodes, and TCP 2379 and 2380 between servers. Keep UDP 8472 closed to the internet. A cluster that an earlier zeatend installed with Calico uses UDP 4789 (Calico VXLAN) instead.",
             ),
             (
                 Finding::JoinPorts {
@@ -1033,6 +1054,19 @@ mod tests {
                     command: "sudo kubectl describe node vps-2".to_owned(),
                 },
                 "vps-2 and vps-3 are not Ready; `sudo kubectl describe node vps-2` shows why",
+            ),
+            (
+                Finding::EtcdReady {
+                    members: nodes(&["a", "b", "c"]),
+                },
+                "etcd runs on a, b and c, all Ready; the control plane keeps running with 1 of them down",
+            ),
+            (
+                Finding::EtcdDown {
+                    down: nodes(&["c"]),
+                    members: 3,
+                },
+                "c is not Ready: etcd needs 2 of its 3 members, and the control plane stops if fewer run",
             ),
             (
                 Finding::NodesNone {

@@ -168,6 +168,7 @@ fn config(options: &Options) -> RancherConfig {
         kube_controller_manager_arg: vec!["terminated-pod-gc-threshold=1000".to_owned()],
         kubelet_arg: Rancher::kubelet_args(&options.tuning, true),
         tls_san: options.tls_san.clone(),
+        cluster_init: options.cluster_init.then_some(true),
         ..RancherConfig::default()
     };
     if !options.api_server.is_empty() {
@@ -352,6 +353,7 @@ mod tests {
             tls_san: vec!["k8s.example.com".to_owned()],
             tuning: tuning(MemoryPreset::Small),
             own_network: false,
+            cluster_init: false,
             disable: Vec::new(),
             api_server: authentication::ApiServer::default(),
         }
@@ -388,6 +390,16 @@ mod tests {
         // K3s's own defaults: Traefik, metrics-server, local-path and ServiceLB all run.
         assert!(!config.contains_key("disable"));
         assert_eq!(config["tls-san"], json!(["k8s.example.com"]));
+        assert!(!config.contains_key("cluster-init"));
+    }
+
+    #[test]
+    fn a_server_that_others_join_runs_etcd() {
+        let etcd = Options {
+            cluster_init: true,
+            ..options()
+        };
+        assert_eq!(config_of(&host_files(&etcd).unwrap())["cluster-init"], true);
     }
 
     #[test]
