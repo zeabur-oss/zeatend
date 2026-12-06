@@ -12,7 +12,7 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "正在檢查主機",
-    apply_stops: "失敗的項目修正前，apply 會在主機檢查時停止。",
+    apply_stops: "apply 會在這些檢查停止，請先修正失敗的項目。",
     host_not_ready: "主機尚未就緒，請修正失敗的項目，再執行一次 apply",
     not_plan: |path, reason| {
         format!(
@@ -88,7 +88,7 @@ const SCREENS: Screens = Screens {
 
     access_title: "你的電腦如何連線到叢集",
     access_private: "此伺服器只有內網位址。你的電腦要用哪個位址連線？",
-    access_public: "你的電腦會用此位址連線到 API 伺服器。如果要用其他位址，請修改。",
+    access_public: "你的電腦會用此位址連線到 API 伺服器。如果要用其他位址，請在下方修改。",
     field_address: "位址",
     field_address_hint: "API 伺服器的憑證會包含此位址，kubectl 才能連線。",
     field_name: "DNS 名稱（選填）",
@@ -97,7 +97,7 @@ const SCREENS: Screens = Screens {
     field_node_hint: |name| format!("留空時，節點名稱為 {name}。"),
     bad_address: "請輸入 IP 位址，例如 203.0.113.7。",
     bad_name: "請輸入 DNS 名稱，例如 k8s.example.com。",
-    bad_node: "請使用小寫英文字母、數字、- 和 .，並以字母或數字開頭和結尾。",
+    bad_node: "請使用小寫英文字母、數字、連字號（-）和句點（.），並以字母或數字開頭和結尾。",
 
     review_title: "安裝前確認",
     review_release: "Kubernetes",
@@ -119,7 +119,7 @@ const SCREENS: Screens = Screens {
     install_elapsed: |time| format!("已經過 {time}"),
     install_starting: "正在準備安裝",
     install_done: "叢集已就緒。",
-    install_failed: "安裝已停止。",
+    install_failed: "安裝失敗。",
     duration: |minutes, seconds| {
         if minutes == 0 {
             format!("{seconds} 秒")
@@ -177,7 +177,7 @@ fn restarting_canal(iface: &str) -> String {
     } else {
         iface
     };
-    format!("正在逐一重新啟動每個節點的 Canal，改用 {iface}")
+    format!("正在依序重新啟動各節點的 Canal，改用 {iface}")
 }
 
 fn waiting_for_node(node: &str) -> String {
@@ -243,7 +243,9 @@ fn joined(j: &Joined<'_>) -> String {
 
 fn stale(stale: &Stale) -> String {
     let why = match stale {
-        Stale::Writes => "設定檔、此主機或 zeatend 已變更，檔案中的計畫已不符合現況".to_owned(),
+        Stale::Writes => {
+            "設定檔、此主機或 zeatend 已變更，現在執行 apply 的操作與檔案中的計畫不同".to_owned()
+        }
         Stale::File(path) => format!("產生計畫後，{path} 已有變更"),
         Stale::Release { reviewed, now } => format!(
             "產生計畫時已安裝的版本為 {}，現在為 {}",
@@ -358,7 +360,7 @@ fn finding(finding: &Finding) -> String {
                 .map(|p| format!("{}（{}）", p.port, port_use(p.purpose)))
                 .collect();
             format!(
-                "已有程式使用 {}，執行 `ss -ltnp` 可查看是哪個程式",
+                "已有程式使用 {}，執行 `ss -ltnp` 可查看占用各連接埠的程式",
                 named.join("、")
             )
         }
@@ -394,7 +396,7 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::CryptNo { path } => format!(
             "{path} 不在加密磁碟上，磁碟區和資料庫都會以未加密的形式儲存。大多數 VPS \
-             方案無法事後加密，若要存放敏感資料，請選擇供應商會加密磁碟的方案。"
+             方案無法事後加密磁碟，若要存放敏感資料，請選擇供應商會加密磁碟的方案。"
         ),
         Finding::CryptUnknown { path } => format!("無法判斷 {path} 是否加密"),
         Finding::DockerNone => "沒有 Docker，iptables 的 FORWARD 原則也不是 DROP".to_owned(),
@@ -538,7 +540,7 @@ fn finding(finding: &Finding) -> String {
             "此節點已具備 Longhorn 需要的 iSCSI initiator、NFS 用戶端、核心模組和 iscsid".to_owned()
         }
         Finding::LonghornMissing { needs } => format!(
-            "此節點缺少{}，Longhorn 無法在此連接磁碟區。請執行 `sudo zeatend apply`",
+            "Longhorn 無法在此節點連接磁碟區，缺少：{}。請執行 `sudo zeatend apply`",
             and_list(&needs.iter().map(need).collect::<Vec<_>>())
         ),
         Finding::NodeNameLocalhost => "節點名稱會是 localhost，無法從名稱看出警告指的是哪台機器。請用 host.nodeName 或「連線方式」畫面的「節點名稱」欄位設定其他名稱。".to_owned(),
@@ -587,9 +589,9 @@ const fn port_use(port_use: PortUse) -> &'static str {
         PortUse::ServiceLbHttps => {
             "HTTPS ingress，ServiceLB 在每個節點上替 LoadBalancer Service 占用此連接埠"
         }
-        PortUse::KubeSoloHttp => "HTTP ingress，KubeSolo 將此主機的位址配置給 LoadBalancer Service",
+        PortUse::KubeSoloHttp => "HTTP ingress，KubeSolo 將此主機的位址指派給 LoadBalancer Service",
         PortUse::KubeSoloHttps => {
-            "HTTPS ingress，KubeSolo 將此主機的位址配置給 LoadBalancer Service"
+            "HTTPS ingress，KubeSolo 將此主機的位址指派給 LoadBalancer Service"
         }
         PortUse::KubeSoloWebhook => "KubeSolo 指派節點的 webhook",
         PortUse::FlannelVxlan => "flannel VXLAN",

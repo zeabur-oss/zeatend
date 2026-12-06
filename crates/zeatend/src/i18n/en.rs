@@ -14,7 +14,7 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "Checking the host",
-    apply_stops: "apply stops until what failed is fixed.",
+    apply_stops: "apply stops at these checks; fix what failed first.",
     host_not_ready: "the host is not ready; fix what failed and run apply again",
     not_plan: |path, reason| {
         format!(
@@ -114,7 +114,8 @@ const SCREENS: Screens = Screens {
     field_node_hint: |name| format!("If left empty, the node is named {name}."),
     bad_address: "Enter an IP address, such as 203.0.113.7.",
     bad_name: "Enter a DNS name, such as k8s.example.com.",
-    bad_node: "Use lower-case letters, digits, -, and ., starting and ending with a letter or digit.",
+    bad_node: "Use lower-case letters, digits, hyphens (-), and periods (.), starting and ending \
+               with a letter or digit.",
 
     review_title: "Check before installing",
     review_release: "Kubernetes",
@@ -139,7 +140,7 @@ const SCREENS: Screens = Screens {
     install_elapsed: |time| format!("Elapsed {time}"),
     install_starting: "Starting the install",
     install_done: "The cluster is ready.",
-    install_failed: "The install stopped.",
+    install_failed: "The install failed.",
     duration: |minutes, seconds| {
         if minutes == 0 {
             format!("{seconds} s")
@@ -149,7 +150,7 @@ const SCREENS: Screens = Screens {
     },
     log_title: "Log",
     result_title: "Next",
-    result_more: "Enter closes the screens and prints the full text in the terminal.",
+    result_more: "Press Enter to close the screens and print the full text in the terminal.",
 
     language_title: "Language",
     language_hint: "Takes effect right away.",
@@ -547,7 +548,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         ),
         Finding::NodesUnknown { reason } => format!("could not read the nodes: {reason}"),
         Finding::ReservesSet { names } => format!(
-            "the kubelet on {} reserves at least the memory the OS needs",
+            "the kubelet on {} keeps at least the memory the OS needs from pods",
             and_list(names)
         ),
         Finding::ReservesLow {

@@ -12,7 +12,7 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "正在检查主机",
-    apply_stops: "失败的项目修复前，apply 会在主机检查时停止。",
+    apply_stops: "apply 会在这些检查处停止，请先修复失败的项目。",
     host_not_ready: "主机尚未就绪，请修复失败的项目，再运行一次 apply",
     not_plan: |path, reason| {
         format!(
@@ -68,7 +68,7 @@ const SCREENS: Screens = Screens {
     cpu: "CPU",
     memory: "内存",
     addresses: "地址",
-    cpus: |n| format!("{n} 个核心"),
+    cpus: |n| format!("{n} 核"),
     private_address: |address| format!("{address}（内网）"),
     no_address: "无",
     distribution_title: "选择要安装的 Kubernetes",
@@ -88,7 +88,7 @@ const SCREENS: Screens = Screens {
 
     access_title: "你的电脑如何连接到集群",
     access_private: "此服务器只有内网地址。你的电脑要用哪个地址连接？",
-    access_public: "你的电脑会用此地址连接到 API 服务器。如果要用其他地址，请修改。",
+    access_public: "你的电脑会用此地址连接到 API 服务器。如果要用其他地址，请在下方修改。",
     field_address: "地址",
     field_address_hint: "API 服务器的证书会包含此地址，kubectl 才能连接。",
     field_name: "DNS 名称（选填）",
@@ -97,7 +97,7 @@ const SCREENS: Screens = Screens {
     field_node_hint: |name| format!("留空时，节点名称为 {name}。"),
     bad_address: "请输入 IP 地址，例如 203.0.113.7。",
     bad_name: "请输入 DNS 名称，例如 k8s.example.com。",
-    bad_node: "请使用小写英文字母、数字、- 和 .，并以字母或数字开头和结尾。",
+    bad_node: "请使用小写英文字母、数字、连字符（-）和点号（.），并以字母或数字开头和结尾。",
 
     review_title: "安装前确认",
     review_release: "Kubernetes",
@@ -119,7 +119,7 @@ const SCREENS: Screens = Screens {
     install_elapsed: |time| format!("已用时 {time}"),
     install_starting: "正在准备安装",
     install_done: "集群已就绪。",
-    install_failed: "安装已停止。",
+    install_failed: "安装失败。",
     duration: |minutes, seconds| {
         if minutes == 0 {
             format!("{seconds} 秒")
@@ -177,7 +177,7 @@ fn restarting_canal(iface: &str) -> String {
     } else {
         iface
     };
-    format!("正在逐个重启每个节点的 Canal，改用 {iface}")
+    format!("正在逐个重启各节点的 Canal，改用 {iface}")
 }
 
 fn waiting_for_node(node: &str) -> String {
@@ -244,7 +244,8 @@ fn joined(j: &Joined<'_>) -> String {
 fn stale(stale: &Stale) -> String {
     let why = match stale {
         Stale::Writes => {
-            "配置文件、此主机或 zeatend 已发生变化，文件中的计划已不符合当前状态".to_owned()
+            "配置文件、此主机或 zeatend 已发生变化，现在运行 apply 执行的操作与文件中的计划不同"
+                .to_owned()
         }
         Stale::File(path) => format!("生成计划后，{path} 已发生变化"),
         Stale::Release { reviewed, now } => format!(
@@ -362,7 +363,7 @@ fn finding(finding: &Finding) -> String {
                 .map(|p| format!("{}（{}）", p.port, port_use(p.purpose)))
                 .collect();
             format!(
-                "已有程序占用 {}，运行 `ss -ltnp` 可查看是哪个程序",
+                "已有程序占用 {}，运行 `ss -ltnp` 可查看占用各端口的程序",
                 named.join("、")
             )
         }
@@ -398,7 +399,7 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::CryptNo { path } => format!(
             "{path} 不在加密磁盘上，存储卷和数据库都会以未加密的形式保存。大多数 VPS \
-             套餐无法事后加密，如需存放敏感数据，请选择服务商会加密磁盘的套餐。"
+             套餐无法事后加密磁盘，如需存放敏感数据，请选择服务商会加密磁盘的套餐。"
         ),
         Finding::CryptUnknown { path } => format!("无法判断 {path} 是否加密"),
         Finding::DockerNone => "没有 Docker，iptables 的 FORWARD 策略也不是 DROP".to_owned(),
@@ -544,7 +545,7 @@ fn finding(finding: &Finding) -> String {
             "此节点已具备 Longhorn 需要的 iSCSI initiator、NFS 客户端、内核模块和 iscsid".to_owned()
         }
         Finding::LonghornMissing { needs } => format!(
-            "此节点缺少{}，Longhorn 无法在此连接存储卷。请运行 `sudo zeatend apply`",
+            "Longhorn 无法在此节点连接存储卷，缺少：{}。请运行 `sudo zeatend apply`",
             and_list(&needs.iter().map(need).collect::<Vec<_>>())
         ),
         Finding::NodeNameLocalhost => "节点名称会是 localhost，无法从名称看出警告指的是哪台机器。请用 host.nodeName 或“访问方式”页面的“节点名称”字段设置其他名称。".to_owned(),
