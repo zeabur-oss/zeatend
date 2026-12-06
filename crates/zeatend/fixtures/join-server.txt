@@ -30,7 +30,7 @@ Ports on this VM, free before the node starts (apply checks them)
   TCP 9345  RKE2 supervisor
   TCP 10250 kubelet
 
-warning: Put every node at the same hosting provider and in the same region. Different availability zones in one region are fine. Between providers or regions, latency slows etcd, the Kubernetes API and storage, and can make the cluster unstable.
+warning: Put every node at the same hosting provider and in the same region. Different availability zones in one region are fine. Between providers or regions, latency slows etcd, the Kubernetes API, and storage, and can make the cluster unstable.
 warning: The server is 24.0 ms away (median of 5 TCP connects to port 9345); within a region it is usually under 10.0 ms.
 warning: TCP 2380 on 10.0.0.5 cannot be reached from this VM; check the firewall or security group.
 warning: Allow these between the nodes: TCP 9345 and 6443 to the servers, TCP 10250 and 9099 and UDP 8472 (Canal VXLAN) between all nodes, and TCP 2379 to 2381 between servers. Keep UDP 8472 closed to the internet.

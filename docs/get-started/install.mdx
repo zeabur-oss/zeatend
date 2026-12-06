@@ -124,7 +124,7 @@ When it is done, the screen says "The cluster is ready." **Next** lists the comm
 
 The kubeconfig in those commands makes whoever has it a cluster admin. Keep it only on the server or your own computer.
 
-If the screen says "The install stopped.", the last lines of the log give the cause. For the whole output, run `journalctl -u 'zeatend-install-*'`. Fix the cause, then run `sudo zeatend` again.
+If the screen says "The install failed.", the last lines of the log give the cause. For the whole output, run `journalctl -u 'zeatend-install-*'`. Fix the cause, then run `sudo zeatend` again.
 </Step>
 <Step>
 ### Check the cluster

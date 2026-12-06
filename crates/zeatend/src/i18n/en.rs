@@ -14,7 +14,7 @@ use super::{Joined, Key, Messages, Ready, Screen, Screens, gib};
 
 pub(super) const MESSAGES: Messages = Messages {
     checking_host: "Checking the host",
-    apply_stops: "apply stops until what failed is fixed.",
+    apply_stops: "apply stops at these checks; fix what failed first.",
     host_not_ready: "the host is not ready; fix what failed and run apply again",
     not_plan: |path, reason| {
         format!(
@@ -29,7 +29,7 @@ pub(super) const MESSAGES: Messages = Messages {
     no_config_defaults,
     following_unit,
     started_unit,
-    telemetry_on: "zeatend sends its version, the distribution and whether the install worked, \
+    telemetry_on: "zeatend sends its version, the distribution, and whether the install worked, \
                    to help improve Zeatend. --no-telemetry or DO_NOT_TRACK=1 turns it off. What is \
                    sent: https://oss.zeabur.com/docs/zeatend/reference/telemetry/",
     starting_unit,
@@ -61,7 +61,7 @@ const SCREENS: Screens = Screens {
         Key::Language => "language",
         Key::Quit => "quit",
         Key::Install => "install",
-        Key::Leave => "close, the install goes on",
+        Key::Leave => "close; the install continues",
         Key::Close => "close",
     },
 
@@ -82,8 +82,10 @@ const SCREENS: Screens = Screens {
     no_address: "none",
     distribution_title: "Which Kubernetes to install",
     distribution_about: |distribution| match distribution {
-        Distribution::KubeSolo => "One node, and the lightest. It takes no workers.",
-        Distribution::K3s => "Light, hardened like RKE2's CIS profile. You can add workers later.",
+        Distribution::KubeSolo => "A single node, and the lightest. You can't add workers.",
+        Distribution::K3s => {
+            "Lightweight, hardened to match RKE2's CIS profile. You can add workers later."
+        }
         Distribution::Rke2 => "RKE2's CIS profile, for a control plane of three servers.",
     },
     checks_title: "Host checks",
@@ -109,24 +111,27 @@ const SCREENS: Screens = Screens {
     field_name: "DNS name (optional)",
     field_name_hint: "A name that points at this server. The certificate covers it too.",
     field_node: "Node name (optional)",
-    field_node_hint: |name| format!("Left empty, the node is {name}."),
+    field_node_hint: |name| format!("If left empty, the node is named {name}."),
     bad_address: "Enter an IP address, such as 203.0.113.7.",
     bad_name: "Enter a DNS name, such as k8s.example.com.",
-    bad_node: "Use lower-case letters, digits, - and ., starting and ending with a letter or digit.",
+    bad_node: "Use lower-case letters, digits, hyphens (-), and periods (.), starting and ending \
+               with a letter or digit.",
 
     review_title: "Check before installing",
     review_release: "Kubernetes",
     review_address: "Address",
     review_name: "DNS name",
-    review_no_name: "none, kubectl uses the address",
+    review_no_name: "none; kubectl uses the address",
     review_node: "Node name",
     review_config: "Configuration",
     review_next: "What happens next",
     next_write: |path| format!("zeatend writes these choices to {path}."),
-    next_update: |path| format!("zeatend saves these choices in {path}. Its other settings stay."),
+    next_update: |path| {
+        format!("zeatend saves these choices in {path}. Its other settings stay the same.")
+    },
     next_unit: "The install runs in a systemd unit, and goes on if this SSH session ends.",
     next_follow: "Run sudo zeatend again to follow it.",
-    next_telemetry: "The install sends its version, the distribution and whether it worked, to \
+    next_telemetry: "The install sends its version, the distribution, and whether it worked, to \
                      help improve Zeatend. To turn it off, quit and run sudo zeatend \
                      --no-telemetry.",
 
@@ -135,7 +140,7 @@ const SCREENS: Screens = Screens {
     install_elapsed: |time| format!("Elapsed {time}"),
     install_starting: "Starting the install",
     install_done: "The cluster is ready.",
-    install_failed: "The install stopped.",
+    install_failed: "The install failed.",
     duration: |minutes, seconds| {
         if minutes == 0 {
             format!("{seconds} s")
@@ -145,13 +150,13 @@ const SCREENS: Screens = Screens {
     },
     log_title: "Log",
     result_title: "Next",
-    result_more: "Enter closes the screens and prints all of it in the terminal.",
+    result_more: "Press Enter to close the screens and print the full text in the terminal.",
 
     language_title: "Language",
-    language_hint: "Changes right away.",
+    language_hint: "Takes effect right away.",
     language_needs_utf8: "needs a UTF-8 terminal",
 
-    reading_host: "Reading this host",
+    reading_host: "Reading the host",
     left: |unit| format!("The install goes on in {unit}. Run `sudo zeatend` to follow it again."),
     no_terminal: "zeatend opens its screens in a terminal. Without one, write \
                   /etc/zeatend/config.yaml and run:\n  sudo zeatend plan\n  sudo zeatend apply",
@@ -191,7 +196,7 @@ fn no_config_defaults(config: &str) -> String {
 }
 
 fn following_unit(unit: &str) -> String {
-    format!("An install runs in {unit}; following it.")
+    format!("An install is already running in {unit}; showing its progress.")
 }
 
 fn started_unit(unit: &str) -> String {
@@ -250,7 +255,7 @@ fn ready(r: &Ready<'_>) -> String {
         "{} runs on {node}.\n\nList the nodes on this server:\n  {} get nodes -o wide\n\n\
          Use the cluster from your own computer:\n  \
          mkdir -p ~/.kube\n  (umask 077; ssh <you>@{host} sudo cat {} > ~/.kube/{node}.yaml)\n{sed}  KUBECONFIG=~/.kube/{node}.yaml kubectl get nodes\n\n\
-         Whoever has this file is cluster admin; keep it like an SSH key.",
+         Anyone with this file has cluster admin access; protect it like an SSH key.",
         r.cluster, r.kubectl, r.kubeconfig
     );
     if r.rewrite.is_none() {
@@ -335,12 +340,13 @@ pub(super) const fn topic(topic: Topic) -> &'static str {
     }
 }
 
-/// `a, b and c`.
+/// `a and b`, or `a, b, and c`.
 pub(crate) fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
 }
 
@@ -356,12 +362,12 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::SystemdNo => {
             "Kubernetes runs as a systemd service; this host does not run systemd".to_owned()
         }
-        Finding::TimeOk => "the clock is synchronised".to_owned(),
-        Finding::TimeDrift => "the clock is not synchronised; certificates and tokens fail when \
+        Finding::TimeOk => "the clock is synchronized".to_owned(),
+        Finding::TimeDrift => "the clock is not synchronized; certificates and tokens fail when \
                                it drifts (timedatectl set-ntp true)"
             .to_owned(),
         Finding::TimeUnknown => {
-            "could not ask timedatectl whether the clock is synchronised".to_owned()
+            "could not ask timedatectl whether the clock is synchronized".to_owned()
         }
         Finding::SwapOff => "swap is off".to_owned(),
         Finding::SwapOn => "swap is on; the kubelet expects it off (swapoff -a, and remove it \
@@ -392,7 +398,10 @@ pub(crate) fn finding(finding: &Finding) -> String {
                 .iter()
                 .map(|p| format!("{} ({})", p.port, port_use(p.purpose)))
                 .collect();
-            format!("in use: {}; `ss -ltnp` shows by what", named.join(", "))
+            format!(
+                "in use: {}; `ss -ltnp` shows which programs use them",
+                named.join(", ")
+            )
         }
         Finding::DiskUnknown { path } => format!("could not read the free space of {path}"),
         Finding::DiskLow {
@@ -407,7 +416,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
             path,
             roomy_bytes,
         } => format!(
-            "{} GiB free under {path}; {roomy_gib} GiB or more leaves room for images, logs and \
+            "{} GiB free under {path}; {roomy_gib} GiB or more leaves room for images, logs, and \
              volumes",
             gib(*free_bytes), roomy_gib = to_gib(*roomy_bytes)),
         Finding::DiskOk {
@@ -475,7 +484,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
                                    and their health checks to localhost fail. Add localhost to \
                                    the ::1 line: `::1 localhost ip6-localhost ip6-loopback`."
             .to_owned(),
-        Finding::NotInstalled => "K3s, RKE2 and KubeSolo are not installed on this host; install \
+        Finding::NotInstalled => "K3s, RKE2, and KubeSolo are not installed on this host; install \
                                   with `sudo zeatend apply`"
             .to_owned(),
         Finding::DownloadsOk { url } => format!("{url} answers"),
@@ -587,7 +596,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
             preset_yaml(*suggested)
         ),
         Finding::GomemlimitUnknown { reason } => {
-            format!("the metrics of k3s server cannot be read: {reason}")
+            format!("could not read the metrics of k3s server: {reason}")
         }
         Finding::SecretsEncrypted { provider } => {
             format!("the API server stores Secrets encrypted ({provider})")
@@ -652,7 +661,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::SameRegion => "Put every node at the same hosting provider and in the same \
                                 region. Different availability zones in one region are fine. \
                                 Between providers or regions, latency slows etcd, the Kubernetes \
-                                API and storage, and can make the cluster unstable."
+                                API, and storage, and can make the cluster unstable."
             .to_owned(),
         Finding::ServerPortsClosed { ports, host } => {
             let numbers: Vec<String> = ports.iter().map(u16::to_string).collect();
@@ -681,7 +690,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
             .to_owned(),
         Finding::NodeNameLocalhost => "The node will be named localhost, which does not say which machine a warning is about. Give it another name with host.nodeName or the Node name field on the Access screen.".to_owned(),
         Finding::LonghornReady => {
-            "this node has the iSCSI initiator, the NFS client, the modules and iscsid that \
+            "this node has the iSCSI initiator, the NFS client, the modules, and iscsid that \
              Longhorn needs"
                 .to_owned()
         }
@@ -848,7 +857,7 @@ mod tests {
             ),
             (
                 Finding::SameRegion,
-                "Put every node at the same hosting provider and in the same region. Different availability zones in one region are fine. Between providers or regions, latency slows etcd, the Kubernetes API and storage, and can make the cluster unstable.",
+                "Put every node at the same hosting provider and in the same region. Different availability zones in one region are fine. Between providers or regions, latency slows etcd, the Kubernetes API, and storage, and can make the cluster unstable.",
             ),
             (
                 Finding::ServersHa,
@@ -886,14 +895,14 @@ mod tests {
                 Finding::SystemdNo,
                 "Kubernetes runs as a systemd service; this host does not run systemd",
             ),
-            (Finding::TimeOk, "the clock is synchronised"),
+            (Finding::TimeOk, "the clock is synchronized"),
             (
                 Finding::TimeDrift,
-                "the clock is not synchronised; certificates and tokens fail when it drifts (timedatectl set-ntp true)",
+                "the clock is not synchronized; certificates and tokens fail when it drifts (timedatectl set-ntp true)",
             ),
             (
                 Finding::TimeUnknown,
-                "could not ask timedatectl whether the clock is synchronised",
+                "could not ask timedatectl whether the clock is synchronized",
             ),
             (Finding::SwapOff, "swap is off"),
             (
@@ -938,7 +947,7 @@ mod tests {
                 Finding::PortsFree {
                     ports: vec![80, 443, 6443, 10250],
                 },
-                "80, 443, 6443 and 10250 are free",
+                "80, 443, 6443, and 10250 are free",
             ),
             (
                 Finding::PortsBusy {
@@ -953,7 +962,7 @@ mod tests {
                         },
                     ],
                 },
-                "in use: 6443 (Kubernetes API), 10250 (kubelet); `ss -ltnp` shows by what",
+                "in use: 6443 (Kubernetes API), 10250 (kubelet); `ss -ltnp` shows which programs use them",
             ),
         ];
         for (f, text) in cases {
@@ -983,7 +992,7 @@ mod tests {
                     path: var_lib(),
                     roomy_bytes: 30 << 30,
                 },
-                "10.0 GiB free under /var/lib; 30 GiB or more leaves room for images, logs and volumes",
+                "10.0 GiB free under /var/lib; 30 GiB or more leaves room for images, logs, and volumes",
             ),
             (
                 Finding::DiskOk {
@@ -1000,7 +1009,7 @@ mod tests {
                 Finding::CryptYes {
                     paths: vec!["/", "/var/lib/rancher", "/etc/rancher/k3s"],
                 },
-                "/, /var/lib/rancher and /etc/rancher/k3s are on dm-crypt devices",
+                "/, /var/lib/rancher, and /etc/rancher/k3s are on dm-crypt devices",
             ),
             (
                 Finding::CryptRequiredPlain { path: "/" },
@@ -1065,7 +1074,7 @@ mod tests {
                 Finding::EtcdReady {
                     members: nodes(&["a", "b", "c"]),
                 },
-                "etcd runs on a, b and c, all Ready; the control plane keeps running with 1 of them down",
+                "etcd runs on a, b, and c, all Ready; the control plane keeps running with 1 of them down",
             ),
             (
                 Finding::EtcdDown {
