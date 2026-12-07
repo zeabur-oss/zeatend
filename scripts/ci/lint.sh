@@ -6,10 +6,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
 
-static() {
+# The format checks; the pre-commit hook (scripts/hooks/pre-commit) runs them too.
+fmt() {
   cargo fmt --all --check
   nixfmt --check flake.nix
-  shellcheck scripts/*.sh scripts/ci/*.sh
+}
+
+static() {
+  fmt
+  shellcheck scripts/*.sh scripts/ci/*.sh scripts/hooks/pre-commit
   jactionlint
 }
 
@@ -22,8 +27,9 @@ cargo_checks() {
 }
 
 case "${1:-all}" in
+  fmt) fmt ;;
   static) static ;;
   cargo) cargo_checks ;;
   all) static; cargo_checks ;;
-  *) echo "usage: lint.sh [static|cargo]" >&2; exit 2 ;;
+  *) echo "usage: lint.sh [fmt|static|cargo]" >&2; exit 2 ;;
 esac

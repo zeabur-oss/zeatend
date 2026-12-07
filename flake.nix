@@ -84,6 +84,11 @@
                 "CARGO_TARGET_${pkgs.lib.toUpper triple}_LINKER" = "${bin}cc";
               }
             );
+
+            # The pre-commit hook checks formatting (scripts/hooks/pre-commit).
+            shellHook = ''
+              git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath scripts/hooks
+            '';
           };
         }
       );
