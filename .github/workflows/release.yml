@@ -36,7 +36,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@4638a6867e8093b785c41be5a1a734728cc9c1b3 # main
+        with:
+          nix-cache: false
       - name: Install the packages
         run: bun install --frozen-lockfile
       - name: The version is the crate's, with a CHANGELOG.md section, on main
@@ -61,7 +63,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@4638a6867e8093b785c41be5a1a734728cc9c1b3 # main
+        with:
+          nix-cache: false
       - name: Build
         run: scripts/release-build.sh "$VERSION" "${{ matrix.arch }}" dist
         env:
@@ -87,7 +91,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@1bdb22ba01423490b6faec5f029c18c7c4e979d7 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@4638a6867e8093b785c41be5a1a734728cc9c1b3 # main
+        with:
+          nix-cache: false
       - name: Install the packages
         run: bun install --frozen-lockfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
