@@ -87,7 +87,7 @@ Before the install, `doctor` names each file `apply` downloads. Every one should
 
 ```text
 FAIL service            K3s, RKE2 and KubeSolo are not installed on this host; install with `sudo zeatend apply`
-ok   downloads          https://github.com/k3s-io/k3s/releases/download/v1.37.2%2Bk3s1/k3s-airgap-images-amd64.tar.zst answers
+ok   downloads          https://github.com/k3s-io/k3s/releases/download/v1.37.3%2Bk3s1/k3s-airgap-images-amd64.tar.zst answers
 ```
 
 The `service` line stays `FAIL` until the install. A `FAIL downloads` line names what failed, such as the connection to the proxy or an HTTP status. Fix the proxy settings and run `doctor` again.

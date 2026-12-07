@@ -165,7 +165,7 @@ impl ArchFiles {
 /// A `KubeSolo` release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KubeSolo {
-    /// `v1.3.1`.
+    /// `v1.3.2`.
     pub version: &'static str,
     /// The Kubernetes minor it ships.
     pub kubernetes: &'static str,
@@ -174,17 +174,18 @@ pub struct KubeSolo {
     pub offline: ArchFiles,
 }
 
-/// The `KubeSolo` release zeatend installs.
+/// The `KubeSolo` release zeatend installs, published 2026-12-07. It fixes CVEs in the v1.3.1
+/// image, so it skips the seven-day minimum release age.
 ///
 /// It ships Kubernetes 1.36.6: `KubeSolo` has no 1.37 release yet, so a `KubeSolo` host runs one
 /// minor behind K3s and RKE2. Upstream publishes checksums only on the release page, so the
 /// digests are copied here as for RKE2.
 pub const KUBESOLO: KubeSolo = KubeSolo {
-    version: "v1.3.1",
+    version: "v1.3.2",
     kubernetes: "1.36",
     offline: ArchFiles {
-        amd64: "c901645616d0828d477f1beae7962b45537be65abf728a551a9014d59c135d82",
-        arm64: "a987e6b63435910683bb5727289f521f85fc58bee689c97ed0991f14283cdaa1",
+        amd64: "dd36ff642af6228a1d98c839da97cf9a93399e187c2cc25559fe8e258f65904e",
+        arm64: "5888f0e53a280a9b4ec50b2db32ff74203c22da33a34fe36466b3b8a0252a9a6",
     },
 };
 

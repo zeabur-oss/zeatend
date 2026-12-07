@@ -87,7 +87,7 @@ sudo zeatend doctor
 
 ```text
 FAIL 服务              这台主机没有安装 K3s、RKE2 或 KubeSolo，用 `sudo zeatend apply` 安装
-ok   下载              https://github.com/k3s-io/k3s/releases/download/v1.37.2%2Bk3s1/k3s-airgap-images-amd64.tar.zst 可以连接
+ok   下载              https://github.com/k3s-io/k3s/releases/download/v1.37.3%2Bk3s1/k3s-airgap-images-amd64.tar.zst 可以连接
 ```
 
 安装前，“服务”这一行总是 `FAIL`。“下载”这一行是 `FAIL` 时，会写出失败原因，例如连不上代理或某个 HTTP 状态码。改好代理设置后，再运行一次 `doctor`。
