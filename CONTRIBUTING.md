@@ -24,10 +24,11 @@ Each job in `.github/workflows/ci.yml` runs `nix develop -c scripts/ci/<job>.sh`
 `nix develop -c scripts/ci/lint.sh` runs a job exactly as CI does. The jobs are `lint`, `test` and
 `cluster`. `cluster` installs K3s, RKE2 or KubeSolo on the host, so it runs on a fresh runner in the
 merge queue; run it yourself only on a disposable VM.
+The dev shell installs a pre-commit hook that runs the format checks (`scripts/ci/lint.sh fmt`).
 Underneath:
 
 ```sh
-cargo fmt --all --check && nixfmt --check flake.nix && shellcheck scripts/*.sh scripts/ci/*.sh && jactionlint
+scripts/ci/lint.sh static   # cargo fmt, nixfmt, shellcheck, jactionlint
 cargo lint                                   # clippy, all targets and features, -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --locked
 cargo nextest run --workspace --all-features --locked --no-tests=warn
