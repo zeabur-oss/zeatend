@@ -19,6 +19,8 @@ description: Zeatend 支援安裝的伺服器、固定使用的發行版本、�
 
 如果時鐘未同步、啟用 swap、核心為當機傾印保留了記憶體、其他 Kubernetes 安裝在主機留下檔案，或叢集資料不在加密磁碟上，主機檢查也會顯示警告。
 
+主機檢查也會為 `/etc/resolv.conf` 的每個 `search` 網域查詢一個虛構名稱，DNS 沒有回應 NXDOMAIN 時會顯示警告。kubelet 會把這些網域複製到每個 Pod，Pod 查詢名稱時會先加上各個搜尋網域。有些供應商的搜尋網域會把這種名稱當成存在，Alpine 映像檔和 Zeabur Builder 使用的 musl 解析器拿到這個回應就會停止，找不到 `api.github.com` 這類名稱。請從主機的 DNS 設定移除這個網域，也就是 `/etc/resolv.conf` 的 `search` 那一行，或寫入這一行的設定。
+
 RKE2 節點的位址如果全是 IPv6，`/etc/hosts` 必須把 `localhost` 指到 `::1`。這時 RKE2 讓 etcd、controller manager、scheduler 和 kube-proxy 只監聽 `::1`，它們的健康檢查卻連 `localhost`。Ubuntu 的 `/etc/hosts` 只把它指到 `127.0.0.1`，所以在 `::1` 那一行加上 `localhost` 之前，主機檢查會擋下 `apply`：
 
 ```text

@@ -19,6 +19,8 @@ Before a change merges, CI installs each distribution on an Ubuntu 26.04 runner 
 
 The host checks also warn when the clock isn't synchronized, swap is on, the kernel keeps memory for a crash kernel, another Kubernetes install left files on the host, or the cluster's data isn't on an encrypted disk.
 
+The host checks also look up a made-up name under each `search` domain of `/etc/resolv.conf`, and warn when its DNS doesn't answer NXDOMAIN. Kubelet copies these domains into every Pod, and a Pod tries each one before the name itself. Some providers' search domains answer such a name as if it exists, and the musl resolver of Alpine images and Zeabur Builder then stops and can't find names such as `api.github.com`. Remove that domain from the host's resolver configuration: the `search` line of `/etc/resolv.conf`, or the setting that writes it.
+
 On an RKE2 node whose addresses are all IPv6, `/etc/hosts` must map `localhost` to `::1`. RKE2 then runs etcd, the controller manager, the scheduler and kube-proxy on `::1`, and their health checks call `localhost`. Ubuntu's `/etc/hosts` maps it to `127.0.0.1` only, so the host checks stop `apply` until the `::1` line names it:
 
 ```text

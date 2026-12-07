@@ -292,6 +292,7 @@ const fn topic(topic: Topic) -> &'static str {
         Topic::NetworkInterface => "网络接口",
         Topic::Iptables => "iptables",
         Topic::Localhost => "localhost",
+        Topic::DnsSearch => "DNS 搜索域",
         // Plan findings stay in English until zeatend#32 words them.
         Topic::Memory
         | Topic::Release
@@ -439,6 +440,22 @@ fn finding(finding: &Finding) -> String {
                                    的健康检查会失败。请在 ::1 那一行加上 localhost：\
                                    `::1 localhost ip6-localhost ip6-loopback`。"
             .to_owned(),
+        Finding::DnsSearchOk { domains } => {
+            format!("查询 {} 下的虚构名称时得到 NXDOMAIN", and_list(domains))
+        }
+        Finding::DnsSearchExists { domains } => {
+            let domains = and_list(domains);
+            format!(
+                "查询 {domains} 下的虚构名称时没有得到 NXDOMAIN，好像名称存在。Pod \
+                 会先在名称后面加上各个搜索域来查询，而 musl 的解析器拿到这个响应就会停止，\
+                 所以 Alpine 镜像中的程序和 Zeabur Builder 会找不到 api.github.com \
+                 这类名称。请从主机的 DNS 配置中删除 {domains}，也就是 /etc/resolv.conf 的 \
+                 search 那一行，或写入这一行的配置。"
+            )
+        }
+        Finding::DnsSearchUnknown { domain, reason } => {
+            format!("无法向 DNS 查询 {domain} 下的虚构名称（{reason}）")
+        }
         Finding::NotInstalled => {
             "此主机未安装 K3s、RKE2 或 KubeSolo，请用 `sudo zeatend apply` 安装".to_owned()
         }

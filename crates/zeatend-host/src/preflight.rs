@@ -11,8 +11,9 @@ use zeatend_plan::finding::{BusyPort, Check, Finding, Leftover};
 use zeatend_plan::kubesolo;
 use zeatend_plan::size::from_gib;
 
+use crate::dns::{self, Answer, ResolvConf};
 use crate::facts::{self, HostAddress};
-use crate::{cmd, systemd};
+use crate::{cmd, random, systemd};
 
 /// Whether a disk is encrypted, as far as the block devices tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +99,7 @@ pub async fn run(options: Options<'_>) -> Vec<Check> {
         checks.push(network_interface(interface).await);
     }
     checks.extend(iptables().await);
+    checks.extend(dns_search().await);
     if options.distribution == Distribution::Rke2 && facts::ipv6_only(options.interface).await {
         checks.push(localhost());
     }
@@ -298,6 +300,59 @@ fn localhost_check(hosts: &str) -> Finding {
     } else {
         Finding::LocalhostIpv4
     }
+}
+
+/// Whether the DNS of each `search` domain of `/etc/resolv.conf` says that a made-up name under
+/// it does not exist; `None` without search domains. Kubelet copies the search domains into Pods
+/// with `ndots:5`, so a Pod asks for `api.github.com.<domain>` before `api.github.com`.
+async fn dns_search() -> Option<Check> {
+    let conf = ResolvConf::parse(&fs::read_to_string(dns::RESOLV_CONF).unwrap_or_default());
+    if conf.search.is_empty() {
+        return None;
+    }
+    let mut asked = tokio::task::JoinSet::new();
+    for (i, domain) in conf.search.into_iter().enumerate() {
+        let servers: Vec<_> = conf.nameservers.iter().copied().map(dns::port_53).collect();
+        asked.spawn(async move {
+            let answer = match random::hex(16) {
+                Ok(label) => dns::ask(&format!("zeatend-{label}.{domain}"), &servers).await,
+                Err(e) => Answer::Failed(e.to_string()),
+            };
+            (i, domain, answer)
+        });
+    }
+    let mut answers = asked.join_all().await;
+    answers.sort_by_key(|(i, ..)| *i);
+    Some(
+        dns_search_check(
+            answers
+                .into_iter()
+                .map(|(_, domain, answer)| (domain, answer))
+                .collect(),
+        )
+        .into(),
+    )
+}
+
+/// [`dns_search`] from the answer for each domain: the domains whose DNS says the made-up name
+/// exists, or else the first that got no answer, or else every domain.
+fn dns_search_check(answers: Vec<(String, Answer)>) -> Finding {
+    let exists: Vec<String> = answers
+        .iter()
+        .filter(|(_, answer)| *answer == Answer::Exists)
+        .map(|(domain, _)| domain.clone())
+        .collect();
+    if !exists.is_empty() {
+        return Finding::DnsSearchExists { domains: exists };
+    }
+    let mut domains = Vec::with_capacity(answers.len());
+    for (domain, answer) in answers {
+        match answer {
+            Answer::Failed(reason) => return Finding::DnsSearchUnknown { domain, reason },
+            Answer::NoName | Answer::Exists => domains.push(domain),
+        }
+    }
+    Finding::DnsSearchOk { domains }
 }
 
 /// Tailscale's addresses: the shared address space of RFC 6598, `100.64.0.0/10`
@@ -610,6 +665,50 @@ mod tests {
             "3: wg0    inet 100.128.0.1/24 scope global wg0\\       valid_lft forever preferred_lft forever\n",
         );
         assert_eq!(interface_check("wg0", true, &near).status(), Status::Pass);
+    }
+
+    #[test]
+    fn a_search_domain_that_says_a_made_up_name_exists_warns() {
+        let answers = |list: &[(&str, Answer)]| -> Vec<(String, Answer)> {
+            list.iter()
+                .map(|(domain, answer)| ((*domain).to_owned(), answer.clone()))
+                .collect()
+        };
+        let ok = dns_search_check(answers(&[
+            ("a.example", Answer::NoName),
+            ("b.example", Answer::NoName),
+        ]));
+        assert_eq!(
+            ok,
+            Finding::DnsSearchOk {
+                domains: vec!["a.example".to_owned(), "b.example".to_owned()]
+            }
+        );
+        assert_eq!(ok.status(), Status::Pass);
+        let nodata = dns_search_check(answers(&[
+            ("a.example", Answer::NoName),
+            ("b.example", Answer::Failed("SERVFAIL".to_owned())),
+            ("c.example", Answer::Exists),
+        ]));
+        assert_eq!(
+            nodata,
+            Finding::DnsSearchExists {
+                domains: vec!["c.example".to_owned()]
+            }
+        );
+        assert_eq!(nodata.status(), Status::Warn);
+        let unknown = dns_search_check(answers(&[
+            ("a.example", Answer::NoName),
+            ("b.example", Answer::Failed("SERVFAIL".to_owned())),
+        ]));
+        assert_eq!(
+            unknown,
+            Finding::DnsSearchUnknown {
+                domain: "b.example".to_owned(),
+                reason: "SERVFAIL".to_owned()
+            }
+        );
+        assert_eq!(unknown.status(), Status::Warn);
     }
 
     #[test]

@@ -669,6 +669,9 @@ mod tests {
                 error: "Parsing nftables rule failed".to_owned(),
             },
             Finding::LocalhostIpv4,
+            Finding::DnsSearchExists {
+                domains: vec!["a.example".to_owned(), "b.example".to_owned()],
+            },
             Finding::RecordMissing {
                 path: "/var/lib/zeatend".to_owned(),
             },

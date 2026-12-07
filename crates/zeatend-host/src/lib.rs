@@ -2,6 +2,7 @@
 
 pub mod archive;
 pub mod cmd;
+pub mod dns;
 pub mod download;
 pub mod facts;
 pub mod files;
