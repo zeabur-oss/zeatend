@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@518113d18ef128976814d5d50d4fba4668ee3f3e # main
+      - uses: zeabur-oss/.github/actions/ci-setup@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
         with:
           nix-cache: false
       - name: Install the packages
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@518113d18ef128976814d5d50d4fba4668ee3f3e # main
+      - uses: zeabur-oss/.github/actions/ci-setup@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
         with:
           nix-cache: false
       - name: Build
@@ -91,7 +91,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@518113d18ef128976814d5d50d4fba4668ee3f3e # main
+      - uses: zeabur-oss/.github/actions/ci-setup@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
         with:
           nix-cache: false
       - name: Install the packages
@@ -105,7 +105,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun x zeabur-oss-release unpublished "$VERSION"
-      - uses: zeabur-oss/.github/actions/release-draft@518113d18ef128976814d5d50d4fba4668ee3f3e # main
+      - uses: zeabur-oss/.github/actions/release-draft@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
         with:
           version: ${{ env.VERSION }}
           name: Zeabur Zeatend
@@ -126,7 +126,7 @@ jobs:
       contents: write
       attestations: read
     steps:
-      - uses: zeabur-oss/.github/actions/release-verify@518113d18ef128976814d5d50d4fba4668ee3f3e # main
+      - uses: zeabur-oss/.github/actions/release-verify@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
         with:
           version: ${{ env.VERSION }}
       - name: Run zeatend as a user gets it
