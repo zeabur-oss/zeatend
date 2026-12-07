@@ -69,7 +69,7 @@ sudo zeatend apply
 ```text
 ==> 等待节点 vps-1 就绪
 ==> 完成
-K3s v1.37.2+k3s1 已经在 vps-1 上运行。
+K3s v1.37.3+k3s1 已经在 vps-1 上运行。
 
 在这台服务器上列出节点：
   sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes -o wide
@@ -93,7 +93,7 @@ host:
   tlsSan: [k8s.example.com]
 ```
 
-K3s（`v1.37.2+k3s1`）和 RKE2（`v1.37.2+rke2r1`）安装 Kubernetes 1.37。KubeSolo 还没有 1.37 版，所以 KubeSolo `v1.3.1` 安装的是 Kubernetes 1.36.6。
+K3s（`v1.37.3+k3s1`）和 RKE2（`v1.37.3+rke2r1`）安装 Kubernetes 1.37。KubeSolo 还没有 1.37 版，所以 KubeSolo `v1.3.2` 安装的是 Kubernetes 1.36.6。
 
 K3s 和 RKE2 按上游的默认设置，部署自带的组件，例如 Traefik。要改用自己安装的版本，就用 `disable` 关闭，例如 `disable: [traefik, metrics-server]`。`local-storage` 会关闭 K3s 的 local-path 存储类。KubeSolo 没有这些组件。
 

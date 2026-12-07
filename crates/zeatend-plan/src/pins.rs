@@ -9,7 +9,7 @@
 /// An RKE2 release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rke2 {
-    /// `v1.37.2+rke2r1`.
+    /// `v1.37.3+rke2r1`.
     pub version: &'static str,
     /// The Kubernetes minor it ships.
     pub kubernetes: &'static str,
@@ -30,20 +30,20 @@ pub struct Rke2Files {
     pub images_canal: &'static str,
 }
 
-/// The RKE2 release zeatend installs, published 2026-11-05: the newest Kubernetes 1.37 release
-/// past the seven-day minimum release age.
+/// The RKE2 release zeatend installs, published 2026-12-02. It ships runc v1.4.4, which fixes
+/// CVE-2026-119101, so it skips the seven-day minimum release age.
 pub const RKE2: Rke2 = Rke2 {
-    version: "v1.37.2+rke2r1",
+    version: "v1.37.3+rke2r1",
     kubernetes: "1.37",
     amd64: Rke2Files {
-        tarball: "0568f48d772c7feff7056062225d5ba82fb3f73ea7acaea63862fe601dae6d92",
-        images_core: "e517534d66ec29cd67eca8e16b4eb6f9838378e50a55569ecac2c420101aabd6",
-        images_canal: "18728448092a4578358910a818ad10f9eb3c1f2e45abd1cdc301633c2d011ee6",
+        tarball: "500f3c7721f56b9a7765de6936995138e230022b94dee3b52fd2bec5eaa4eb51",
+        images_core: "2b2341ceb775d03161408b5ffea86692f2415e25f7cfcf5d2181071edf8c357f",
+        images_canal: "bb5488c13ee3cda3ce5161a6da36ac6c4935293d0ed79c215700c73c6a149fc9",
     },
     arm64: Rke2Files {
-        tarball: "849bf989b079e330f73d142259b1be4d2fd487927431555e7544cf1687627822",
-        images_core: "fd119f9a5ffffd64e7fa9384fc256e17979bf33da5a02a0b72b7438e322b62fe",
-        images_canal: "deb2e4bce4613633897bf4fd41c0941bc73dfee195f04aad96d138a1d186c537",
+        tarball: "35d46007bdcffe84a8ecfacce02cf15a133e91a594951168065c248fbe7ed460",
+        images_core: "e329677eb9ec51e15d2d959f44b6ce1d2f2a6fe89af0e95953383e513cd86218",
+        images_canal: "322e131be055d81721a61b515fda44aa55804b4fbd24de0858119c9f05d7e730",
     },
 };
 
@@ -71,7 +71,7 @@ pub fn rke2_url(version: &str, file: &str) -> String {
 /// A K3s release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct K3s {
-    /// `v1.37.2+k3s1`.
+    /// `v1.37.3+k3s1`.
     pub version: &'static str,
     /// The Kubernetes minor it ships.
     pub kubernetes: &'static str,
@@ -84,18 +84,18 @@ pub struct K3s {
     pub install_script: &'static str,
 }
 
-/// The K3s release zeatend installs, published 2026-11-03: the Kubernetes release of
+/// The K3s release zeatend installs, published 2026-12-02: the Kubernetes release of
 /// [`RKE2`].
 pub const K3S: K3s = K3s {
-    version: "v1.37.2+k3s1",
+    version: "v1.37.3+k3s1",
     kubernetes: "1.37",
     binary: ArchFiles {
-        amd64: "265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda",
-        arm64: "a779ccf1e5e2e33a62f5a29c2f1c0bbf99431e100579d4c10f0aa0742a6aa84b",
+        amd64: "08ff1663d3e1aa392785c3d8928a33b296ccb6753037e00b490ce35a9810ec3c",
+        arm64: "7bbdc4f00188922273a26ab6309a9faa5ae197bd9665a2c30f9449a51693af84",
     },
     images: ArchFiles {
-        amd64: "35a5af1e69b57b8b627a4f6b1c29ea104209b661067b8c97fd40dc3f860bfcd2",
-        arm64: "ca384f1a77aa83024bd82ad26fa4774971adb038e656a3b5b9af926be445a442",
+        amd64: "0dc2fb9892e27f19c72ef640310afa20ee418b653a0049b44dce21bafbd8a308",
+        arm64: "d1f97e2557ce29a9a0260482549068d1e07e5bb9c3061bca8e72b38174087f84",
     },
     install_script: "ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b",
 };
@@ -165,7 +165,7 @@ impl ArchFiles {
 /// A `KubeSolo` release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KubeSolo {
-    /// `v1.3.1`.
+    /// `v1.3.2`.
     pub version: &'static str,
     /// The Kubernetes minor it ships.
     pub kubernetes: &'static str,
@@ -174,17 +174,18 @@ pub struct KubeSolo {
     pub offline: ArchFiles,
 }
 
-/// The `KubeSolo` release zeatend installs.
+/// The `KubeSolo` release zeatend installs, published 2026-12-07. It fixes CVEs in the v1.3.1
+/// image, so it skips the seven-day minimum release age.
 ///
 /// It ships Kubernetes 1.36.6: `KubeSolo` has no 1.37 release yet, so a `KubeSolo` host runs one
 /// minor behind K3s and RKE2. Upstream publishes checksums only on the release page, so the
 /// digests are copied here as for RKE2.
 pub const KUBESOLO: KubeSolo = KubeSolo {
-    version: "v1.3.1",
+    version: "v1.3.2",
     kubernetes: "1.36",
     offline: ArchFiles {
-        amd64: "c901645616d0828d477f1beae7962b45537be65abf728a551a9014d59c135d82",
-        arm64: "a987e6b63435910683bb5727289f521f85fc58bee689c97ed0991f14283cdaa1",
+        amd64: "dd36ff642af6228a1d98c839da97cf9a93399e187c2cc25559fe8e258f65904e",
+        arm64: "5888f0e53a280a9b4ec50b2db32ff74203c22da33a34fe36466b3b8a0252a9a6",
     },
 };
 
