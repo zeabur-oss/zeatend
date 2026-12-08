@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
+      - uses: zeabur-oss/.github/actions/ci-setup@11f16156522fcd2d7a50215025aa9f331aafc962 # main
         with:
           rust-cache: true
       - parallel:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
+      - uses: zeabur-oss/.github/actions/ci-setup@11f16156522fcd2d7a50215025aa9f331aafc962 # main
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/test.sh
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
+      - uses: zeabur-oss/.github/actions/ci-setup@11f16156522fcd2d7a50215025aa9f331aafc962 # main
         with:
           rust-cache: true
       # The runner comes with Docker, which a server for zeatend does not have: it sets the
