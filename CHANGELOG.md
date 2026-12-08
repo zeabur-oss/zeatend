@@ -2,6 +2,18 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.1.6 (2026-12-08)
+
+### Fixes
+
+#### The host checks warn about DNS search domains that answer names that do not exist
+
+`plan`, `apply` and `doctor` look up a made-up name under each `search` domain of `/etc/resolv.conf`. When its DNS answers without NXDOMAIN, as if the name exists, they warn and name the domain: Pods try each search domain first, and the musl resolver of Alpine images and Zeabur Builder then can't find names such as `api.github.com`. Remove the domain from the host's resolver configuration.
+
+#### K3s, RKE2 and KubeSolo clusters install releases with security fixes
+
+New K3s clusters install `v1.37.3+k3s1`, with runc v1.5.3, and new RKE2 clusters install `v1.37.3+rke2r1`, with runc v1.4.4. Both runc releases fix CVE-2026-119101, which let a malicious image use crafted symlinks to reach the host. New KubeSolo clusters install `v1.3.2`, which rebuilds KubeSolo with Go 1.26.11 and Alpine 3.23 to fix the CVEs in `v1.3.1`; it still installs Kubernetes 1.36.6. A cluster that zeatend installed before keeps its version: upgrade it with the upgrade steps of its distribution.
+
 ## 0.1.5 (2026-12-06)
 
 ### Fixes
