@@ -337,6 +337,7 @@ pub(super) const fn topic(topic: Topic) -> &'static str {
         Topic::NetworkInterface => "network interface",
         Topic::Iptables => "iptables",
         Topic::Localhost => "localhost",
+        Topic::DnsSearch => "DNS search",
     }
 }
 
@@ -484,6 +485,22 @@ pub(crate) fn finding(finding: &Finding) -> String {
                                    and their health checks to localhost fail. Add localhost to \
                                    the ::1 line: `::1 localhost ip6-localhost ip6-loopback`."
             .to_owned(),
+        Finding::DnsSearchOk { domains } => {
+            format!("NXDOMAIN for a made-up name under {}", and_list(domains))
+        }
+        Finding::DnsSearchExists { domains } => {
+            let domains = and_list(domains);
+            format!(
+                "A made-up name under {domains} gets no NXDOMAIN, as if it exists. Pods try each \
+                 search domain before the name itself, and musl's resolver stops at that answer, \
+                 so programs in Alpine images and Zeabur Builder can't find names such as \
+                 api.github.com. Remove {domains} from the host's resolver configuration: the \
+                 search line of /etc/resolv.conf, or the setting that writes it."
+            )
+        }
+        Finding::DnsSearchUnknown { domain, reason } => {
+            format!("could not ask DNS about a made-up name under {domain} ({reason})")
+        }
         Finding::NotInstalled => "K3s, RKE2, and KubeSolo are not installed on this host; install \
                                   with `sudo zeatend apply`"
             .to_owned(),

@@ -85,6 +85,8 @@ pub enum Topic {
     Iptables,
     /// `localhost` on an RKE2 node with only IPv6 node addresses.
     Localhost,
+    /// The `search` domains of `/etc/resolv.conf`, which kubelet copies into Pods.
+    DnsSearch,
 }
 
 /// Files of another Kubernetes distribution.
@@ -304,6 +306,28 @@ pub enum Finding {
     /// their probes, which call `localhost`, fail.
     #[serde(rename = "localhost.ipv4")]
     LocalhostIpv4,
+    /// The DNS of every search domain answers NXDOMAIN for a made-up name under it.
+    #[serde(rename = "dnsSearch.ok")]
+    DnsSearchOk {
+        /// The search domains.
+        domains: Vec<String>,
+    },
+    /// The DNS of these search domains answers a made-up name under them without NXDOMAIN, as if
+    /// it exists. Pods try every name with the search domains first, and a resolver that stops
+    /// at that answer, such as musl's, does not find the name itself.
+    #[serde(rename = "dnsSearch.exists")]
+    DnsSearchExists {
+        /// The search domains.
+        domains: Vec<String>,
+    },
+    /// No name server answered for a made-up name under a search domain.
+    #[serde(rename = "dnsSearch.unknown")]
+    DnsSearchUnknown {
+        /// The search domain.
+        domain: String,
+        /// What failed.
+        reason: String,
+    },
     /// K3s, RKE2 and `KubeSolo` are not installed.
     #[serde(rename = "service.none")]
     NotInstalled,
@@ -643,6 +667,9 @@ impl Finding {
             | Self::InterfaceTailscale { .. } => Topic::NetworkInterface,
             Self::IptablesOk | Self::IptablesUnreadable { .. } => Topic::Iptables,
             Self::LocalhostOk | Self::LocalhostIpv4 => Topic::Localhost,
+            Self::DnsSearchOk { .. }
+            | Self::DnsSearchExists { .. }
+            | Self::DnsSearchUnknown { .. } => Topic::DnsSearch,
         }
     }
 
@@ -673,7 +700,8 @@ impl Finding {
             | Self::MirrorOk { .. }
             | Self::InterfaceOk { .. }
             | Self::IptablesOk
-            | Self::LocalhostOk => Status::Pass,
+            | Self::LocalhostOk
+            | Self::DnsSearchOk { .. } => Status::Pass,
             Self::TimeDrift
             | Self::TimeUnknown
             | Self::SwapOn
@@ -704,7 +732,9 @@ impl Finding {
             | Self::LocalStorage
             | Self::TokenUnpinned
             | Self::MirrorNo { .. }
-            | Self::NodeNameLocalhost => Status::Warn,
+            | Self::NodeNameLocalhost
+            | Self::DnsSearchExists { .. }
+            | Self::DnsSearchUnknown { .. } => Status::Warn,
             Self::RootNo
             | Self::SystemdNo
             | Self::PortsBusy { .. }
