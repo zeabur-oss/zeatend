@@ -19,7 +19,7 @@ description: 經由 HTTPS 代理伺服器安裝，從鏡像站下載映像檔，
 
 ## 開始之前
 
-- **一台連得上 GitHub 的電腦**，裝好 GitHub CLI `gh`、cosign 3 與 `sha256sum`，而且可以用 SSH 連到伺服器。
+- **一台連得上 GitHub 的電腦**，裝好 GitHub CLI `gh`、cosign 3.0.5 或更新版本與 `sha256sum`，而且可以用 SSH 連到伺服器。
 - **一台 HTTPS 代理伺服器**：伺服器連得到它，它連得到 `github.com`、`release-assets.githubusercontent.com`、`objects.githubusercontent.com`、`raw.githubusercontent.com`，KubeSolo 還需要 `dl.k8s.io` 和 `cdn.dl.k8s.io`。Zeatend 不接受代理位址裡的帳號密碼，所以代理伺服器要依這台伺服器的 IP 位址放行。
 - **一個鏡像站**，例如 Harbor 的 Proxy Cache，或一個存有映像檔副本的映像檔倉庫。
 

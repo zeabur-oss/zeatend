@@ -19,7 +19,7 @@ The bundle holds only those images. Zeabur OSS and your services pull their imag
 
 ## Before you begin
 
-- **A computer with access to GitHub**, with GitHub CLI `gh`, cosign 3 and `sha256sum`, and SSH access to the server.
+- **A computer with access to GitHub**, with GitHub CLI `gh`, cosign 3.0.5 or later and `sha256sum`, and SSH access to the server.
 - **An HTTPS proxy** that the server reaches and that reaches `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` and `raw.githubusercontent.com`, and for KubeSolo `dl.k8s.io` and `cdn.dl.k8s.io`. The proxy must accept the server by its IP address, without a user name or password, because Zeatend doesn't take credentials in the proxy URL.
 - **A registry mirror**, such as a Harbor proxy cache or a registry that holds copies of the images you run.
 
