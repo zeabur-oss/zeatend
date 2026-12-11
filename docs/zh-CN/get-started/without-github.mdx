@@ -19,7 +19,7 @@ description: 通过 HTTPS 代理安装，从镜像源拉取镜像，每一步都
 
 ## 开始之前
 
-- **一台能访问 GitHub 的电脑**，装好 GitHub CLI `gh`、cosign 3 和 `sha256sum`，并且能通过 SSH 连到服务器。
+- **一台能访问 GitHub 的电脑**，装好 GitHub CLI `gh`、cosign 3.0.5 或更高版本和 `sha256sum`，并且能通过 SSH 连到服务器。
 - **一台 HTTPS 代理**：服务器能连到它，它能访问 `github.com`、`release-assets.githubusercontent.com`、`objects.githubusercontent.com`、`raw.githubusercontent.com`，KubeSolo 还需要 `dl.k8s.io` 和 `cdn.dl.k8s.io`。Zeatend 不接受代理地址里的用户名和密码，所以代理要按这台服务器的 IP 地址放行。
 - **一个镜像源**，例如 Harbor 的 Proxy Cache，或一个存有镜像副本的镜像仓库。
 
