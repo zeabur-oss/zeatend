@@ -2,6 +2,18 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.1.7 (2026-12-12)
+
+### Fixes
+
+#### Reconnecting to an install redraws the screen in batches
+
+Zeatend limits the number of journal lines waiting for the screen and reads the remaining output a line at a time when the install ends.
+
+#### Release signatures go to Rekor v2
+
+The signatures of Zeatend's release files are now recorded in Sigstore's Rekor v2 log, with a timestamp from Sigstore's timestamp authority. To verify them, use cosign 3.0.5 or later. The verification commands do not change, and earlier releases still verify.
+
 ## 0.1.6 (2026-12-08)
 
 ### Fixes
