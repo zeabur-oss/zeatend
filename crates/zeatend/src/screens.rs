@@ -105,6 +105,10 @@ enum Input {
     Resize,
 }
 
+// Keep a bounded replay backlog and return to input handling after each batch.
+const BATCH: usize = 64;
+const BACKLOG: usize = BATCH * 4;
+
 async fn event_loop(
     terminal: &mut DefaultTerminal,
     app: &mut App,
@@ -113,7 +117,8 @@ async fn event_loop(
     let (input_tx, mut inputs) = mpsc::unbounded_channel();
     // crossterm reads the terminal with blocking calls, so a thread of its own does.
     std::thread::spawn(move || read_input(&input_tx));
-    let (line_tx, mut lines) = mpsc::unbounded_channel();
+    let (line_tx, mut lines) = mpsc::channel(BACKLOG);
+    let mut batch = Vec::with_capacity(BATCH);
     if !app.progress.unit.is_empty() {
         follow(app.progress.unit.clone(), line_tx.clone());
     }
@@ -125,7 +130,9 @@ async fn event_loop(
                 draw::draw(frame, app);
             })
             .map_err(InstallError::Terminal)?;
+        // A replay can keep lines ready for every frame. Handle waiting keys first.
         tokio::select! {
+            biased;
             input = inputs.recv() => {
                 let Some(input) = input else {
                     return Ok(Action::Quit);
@@ -148,10 +155,9 @@ async fn event_loop(
                     Some(action) => return Ok(action),
                 }
             }
-            Some(line) = lines.recv() => match line {
-                Some(text) => app.progress.on_line(&text),
-                None => app.progress.ended(),
-            },
+            _ = lines.recv_many(&mut batch, BATCH) => {
+                apply_batch(&mut app.progress, &mut batch);
+            }
             _ = tick.tick() => {}
         }
     }
@@ -175,22 +181,35 @@ fn read_input(tx: &UnboundedSender<Input>) {
     }
 }
 
-/// Sends each line `unit` wrote to `tx`, then `None` when it ended.
-fn follow(unit: String, tx: UnboundedSender<Option<String>>) {
-    tokio::spawn(async move {
-        let followed = journal::follow(&unit, |text| {
-            let last = Event::parse(text).is_some_and(|e| e.is_last());
-            if tx.send(Some(text.to_owned())).is_err() || last {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })
-        .await;
-        if let Err(error) = followed {
-            drop(tx.send(Some(error.to_string())));
+fn apply_batch(progress: &mut app::Progress, batch: &mut Vec<Option<String>>) {
+    for line in batch.drain(..) {
+        match line {
+            Some(text) => progress.on_line(&text),
+            None => progress.ended(),
         }
-        drop(tx.send(None));
+    }
+}
+
+async fn forward(tx: &mpsc::Sender<Option<String>>, text: String) -> ControlFlow<()> {
+    let last = Event::parse(&text).is_some_and(|e| e.is_last());
+    if tx.send(Some(text)).await.is_err() || last {
+        ControlFlow::Break(())
+    } else {
+        ControlFlow::Continue(())
+    }
+}
+
+/// Sends each line `unit` wrote to `tx`, then `None` when it ended.
+fn follow(unit: String, tx: mpsc::Sender<Option<String>>) {
+    tokio::spawn(async move {
+        let followed = tokio::select! {
+            () = tx.closed() => return,
+            result = journal::follow_async(&unit, |text| forward(&tx, text)) => result,
+        };
+        if let Err(error) = followed {
+            drop(tx.send(Some(error.to_string())).await);
+        }
+        drop(tx.send(None).await);
     });
 }
 
@@ -259,6 +278,54 @@ fn finish(app: &App, action: &Action) -> ExitCode {
         }
         (Action::Quit | Action::Plan(_) | Action::Install(..) | Action::Close, _) => {
             ExitCode::from(130)
+        }
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn slow_replay_preserves_completion_across_batches() {
+        for last in [
+            Some(r#"{"event":"done"}"#),
+            Some(r#"{"event":"failed","error":"failed"}"#),
+            None,
+        ] {
+            let (tx, mut rx) = mpsc::channel(BACKLOG);
+            let writer = tokio::spawn(async move {
+                for i in 0..10_000 {
+                    assert!(forward(&tx, i.to_string()).await.is_continue());
+                }
+                if let Some(text) = last {
+                    assert!(forward(&tx, text.to_owned()).await.is_break());
+                }
+                tx.send(None).await.unwrap();
+            });
+            let mut progress = app::Progress::new("replay");
+            let mut batch = Vec::new();
+            let mut draws = 0;
+            let mut peak = 0;
+            while rx.recv_many(&mut batch, BATCH).await > 0 {
+                peak = peak.max(rx.len() + batch.len());
+                apply_batch(&mut progress, &mut batch);
+                draws += 1;
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            writer.await.unwrap();
+            assert_eq!(progress.log.last().unwrap(), "9999");
+            assert!(draws < 200);
+            println!("replay draws={draws} peak={peak}");
+            match last {
+                Some(text) if text.contains("done") => {
+                    assert!(matches!(progress.end, Some(End::Done)));
+                }
+                Some(_) => {
+                    assert!(matches!(progress.end, Some(End::Failed(ref msg)) if msg == "failed"));
+                }
+                None => assert!(matches!(progress.end, Some(End::Failed(_)))),
+            }
         }
     }
 }
