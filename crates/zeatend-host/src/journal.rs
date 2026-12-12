@@ -9,7 +9,7 @@ use serde::de::IgnoredAny;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 use tokio::process::Command;
 
-use crate::{HostError, cmd, systemd};
+use crate::{HostError, systemd};
 
 /// How often [`follow`] asks whether the unit still runs.
 const POLL: Duration = Duration::from_secs(2);
@@ -101,6 +101,18 @@ pub async fn follow(
     unit: &str,
     mut on_line: impl FnMut(&str) -> ControlFlow<()>,
 ) -> Result<Followed, HostError> {
+    follow_async(unit, |text| std::future::ready(on_line(&text))).await
+}
+
+/// Like [`follow`], waiting for the consumer before reading the next line.
+///
+/// # Errors
+///
+/// When journalctl cannot start or fails.
+pub async fn follow_async<F: Future<Output = ControlFlow<()>>>(
+    unit: &str,
+    mut on_line: impl FnMut(String) -> F,
+) -> Result<Followed, HostError> {
     let fail = |reason: String| HostError::Command {
         command: format!("journalctl --unit={unit} --follow"),
         reason,
@@ -134,7 +146,7 @@ pub async fn follow(
         tokio::select! {
             line = lines.next_line() => {
                 let Ok(Some(line)) = line else { break };
-                if pass_on(&line, unit, &mut cursor, &mut on_line).is_break() {
+                if pass_on(&line, unit, &mut cursor, &mut on_line).await.is_break() {
                     return Ok(Followed::Stopped);
                 }
             }
@@ -149,34 +161,89 @@ pub async fn follow(
     }
     drop(child);
 
-    // What the unit wrote after the last line read above.
+    catch_up(unit, cursor, on_line).await
+}
+
+/// Read the remainder after the last line delivered by the follower.
+async fn catch_up<F: Future<Output = ControlFlow<()>>>(
+    unit: &str,
+    mut cursor: Option<String>,
+    mut on_line: impl FnMut(String) -> F,
+) -> Result<Followed, HostError> {
     let unit_arg = format!("--unit={unit}");
     let mut args = vec![unit_arg.as_str(), "--output=json", "--all", "--no-pager"];
     let after = cursor.as_ref().map(|c| format!("--after-cursor={c}"));
     args.extend(after.as_deref());
-    let rest = cmd::run("journalctl", &args, None).await?;
-    for line in rest.lines() {
-        if pass_on(line, unit, &mut cursor, &mut on_line).is_break() {
-            return Ok(Followed::Stopped);
+    // The unit may have finished with most of the replay still in the pipe. Stream this
+    // catch-up pass too, otherwise it buffers the entire outstanding journal in memory.
+    let fail = |reason: String| HostError::Command {
+        command: format!("journalctl {}", args.join(" ")),
+        reason,
+    };
+    let mut rest = Command::new("journalctl")
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| fail(e.to_string()))?;
+    let stdout = rest
+        .stdout
+        .take()
+        .ok_or_else(|| fail("no stdout".to_owned()))?;
+    let mut lines = BufReader::new(stdout).lines();
+    let mut errors = BufReader::new(
+        rest.stderr
+            .take()
+            .ok_or_else(|| fail("no stderr".to_owned()))?,
+    )
+    .lines();
+    let mut reason = String::new();
+    let mut stderr_open = true;
+    let mut stdout_open = true;
+    while stdout_open || stderr_open {
+        tokio::select! {
+            line = lines.next_line(), if stdout_open => {
+                if let Some(line) = line.map_err(|e| fail(e.to_string()))? {
+                    if pass_on(&line, unit, &mut cursor, &mut on_line).await.is_break() {
+                        return Ok(Followed::Stopped);
+                    }
+                } else {
+                    stdout_open = false;
+                }
+            }
+            error = errors.next_line(), if stderr_open => {
+                if let Some(text) = error.map_err(|e| fail(e.to_string()))? {
+                    reason = text;
+                } else {
+                    stderr_open = false;
+                }
+            }
         }
+    }
+    let status = rest.wait().await.map_err(|e| fail(e.to_string()))?;
+    if !status.success() {
+        return Err(fail(format!("{status} {reason}")));
     }
     Ok(Followed::Ended)
 }
 
 /// Passes the unit's output in one journal line to `on_line` and keeps its cursor.
-fn pass_on(
+async fn pass_on<F: Future<Output = ControlFlow<()>>>(
     line: &str,
     unit: &str,
     cursor: &mut Option<String>,
-    on_line: &mut impl FnMut(&str) -> ControlFlow<()>,
+    on_line: &mut impl FnMut(String) -> F,
 ) -> ControlFlow<()> {
     let Some(entry) = Entry::parse(line, unit) else {
         return ControlFlow::Continue(());
     };
     *cursor = Some(entry.cursor);
-    entry
-        .output
-        .map_or(ControlFlow::Continue(()), |text| on_line(&text))
+    match entry.output {
+        Some(text) => on_line(text).await,
+        None => ControlFlow::Continue(()),
+    }
 }
 
 #[cfg(test)]
@@ -288,19 +355,24 @@ mod tests {
         );
     }
 
-    #[test]
-    fn pass_on_keeps_the_cursor_and_stops_when_asked() {
+    #[tokio::test]
+    async fn pass_on_keeps_the_cursor_and_stops_when_asked() {
         let mut cursor = None;
         let mut seen = 0;
-        let flow = DONE.lines().try_for_each(|line| {
-            pass_on(line, DONE_UNIT, &mut cursor, &mut |text: &str| {
+        let mut flow = ControlFlow::Continue(());
+        for line in DONE.lines() {
+            flow = pass_on(line, DONE_UNIT, &mut cursor, &mut |text: String| {
                 seen += 1;
-                match Event::parse(text) {
+                std::future::ready(match Event::parse(&text) {
                     Some(event) if event.is_last() => ControlFlow::Break(()),
                     Some(_) | None => ControlFlow::Continue(()),
-                }
+                })
             })
-        });
+            .await;
+            if flow.is_break() {
+                break;
+            }
+        }
         assert_eq!(flow, ControlFlow::Break(()));
         assert_eq!(seen, DONE.lines().count() - 3);
         let done = DONE.lines().nth(seen).unwrap();
