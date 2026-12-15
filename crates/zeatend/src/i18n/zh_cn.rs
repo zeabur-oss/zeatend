@@ -471,6 +471,7 @@ fn finding(finding: &Finding) -> String {
             )
         }
         Finding::ServiceRunning { unit } => format!("{unit} 正在运行"),
+        Finding::ServiceDisabled { unit } => format!("{unit} 未设置为开机自动启动。请运行 sudo systemctl enable {unit}。"),
         Finding::ServiceStopped { unit } => format!(
             "{unit} 未运行，请用 `sudo journalctl -u {unit} -n 100` 查看原因，再用 `sudo \
              systemctl restart {unit}` 重启"

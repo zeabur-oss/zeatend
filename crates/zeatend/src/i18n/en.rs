@@ -515,6 +515,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
              or the registry itself"
         ),
         Finding::ServiceRunning { unit } => format!("{unit} is running"),
+        Finding::ServiceDisabled { unit } => format!("{unit} is not enabled at boot. Run sudo systemctl enable {unit}."),
         Finding::ServiceStopped { unit } => format!(
             "{unit} is not running; `sudo journalctl -u {unit} -n 100` shows why, and `sudo \
              systemctl restart {unit}` starts it again"

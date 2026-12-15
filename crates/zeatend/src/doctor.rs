@@ -215,10 +215,15 @@ async fn cluster(node: Node) -> Vec<Finding> {
         (Some(rancher), Role::Worker) => join::own_kubectl(rancher),
         (None, _) => crate::kubesolo::kubectl(),
     };
-    if !systemd::is_active(unit).await {
-        return vec![Finding::ServiceStopped { unit }];
+    let mut found = Vec::new();
+    if !systemd::is_enabled(unit).await {
+        found.push(Finding::ServiceDisabled { unit });
     }
-    let mut found = vec![Finding::ServiceRunning { unit }];
+    if !systemd::is_active(unit).await {
+        found.push(Finding::ServiceStopped { unit });
+        return found;
+    }
+    found.push(Finding::ServiceRunning { unit });
     let admin = node.role == Role::Server;
     if admin {
         if kubectl.wait_ready(API_TIMEOUT).await.is_err() {
@@ -464,6 +469,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_running_service_disabled_at_boot_warns() {
+        let unit = "k3s-agent";
+        let checks = [
+            Check::from(Finding::ServiceDisabled { unit }),
+            Check::from(Finding::ServiceRunning { unit }),
+        ];
+        assert_eq!(exit_code(&checks), 1);
+    }
 
     #[test]
     fn the_worst_check_sets_the_exit_code() {

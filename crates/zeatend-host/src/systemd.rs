@@ -24,6 +24,17 @@ pub async fn enable_now(unit: &str) -> Result<(), HostError> {
         .map(drop)
 }
 
+/// Enables a unit at boot without starting it.
+///
+/// # Errors
+///
+/// When `systemctl` fails.
+pub async fn enable(unit: &str) -> Result<(), HostError> {
+    cmd::run("systemctl", &["enable", unit], None)
+        .await
+        .map(drop)
+}
+
 /// Restarts a unit.
 ///
 /// # Errors

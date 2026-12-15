@@ -97,13 +97,24 @@ if [[ "$distribution" != kubesolo ]]; then
 fi
 jwt_test kubernetes
 
-# A second apply changes nothing and succeeds.
+# Repair a running unit left disabled by an earlier upgrade without restarting it.
+sudo systemctl is-enabled --quiet "$unit"
+before="$(systemctl show -p InvocationID --value "$unit")"
+sudo systemctl disable "$unit"
 sudo "$zeatend" --config "$config" apply --foreground
+sudo systemctl is-enabled --quiet "$unit"
+[[ -n "$before" && "$(systemctl show -p InvocationID --value "$unit")" == "$before" ]]
+
+# A missing K3s unit runs the same installer as an upgrade while K3s is active.
+if [[ "$distribution" == k3s ]]; then
+  sudo mv /etc/systemd/system/k3s.service "$(dirname "$config")/k3s.service"
+fi
 
 # A changed issuer list is written again: the issuer's tokens are now for another audience.
 write_config "[zeatend-test]"
 sudo "$zeatend" --config "$config" plan
 sudo "$zeatend" --config "$config" apply --foreground
+sudo systemctl is-enabled --quiet "$unit"
 jwt_test zeatend-test
 sudo "$zeatend" --config "$config" uninstall --yes --delete-volumes
 if sudo systemctl is-active --quiet "$distribution" "$distribution-server" 2>/dev/null; then

@@ -762,14 +762,19 @@ impl Converge<'_> {
     /// the unit.
     pub(crate) async fn start(&self, changed: bool) -> Result<bool, InstallError> {
         let unit = self.unit;
-        if !systemd::is_active(unit).await {
-            output::note(&(i18n::messages().starting_unit)(unit));
-            systemd::enable_now(unit).await?;
-        } else if changed {
+        if systemd::is_active(unit).await {
+            // The K3s installer disables the old unit even when it keeps running.
+            if !systemd::is_enabled(unit).await {
+                systemd::enable(unit).await?;
+            }
+            if !changed {
+                return Ok(false);
+            }
             output::note(&(i18n::messages().restarting_unit)(unit));
             systemd::restart(unit).await?;
         } else {
-            return Ok(false);
+            output::note(&(i18n::messages().starting_unit)(unit));
+            systemd::enable_now(unit).await?;
         }
         restarted(self.state_dir)?;
         Ok(true)

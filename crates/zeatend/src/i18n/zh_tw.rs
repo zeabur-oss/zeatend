@@ -466,6 +466,7 @@ fn finding(finding: &Finding) -> String {
             "無法連線到鏡像站 {endpoint}（{reason}），映像檔會改從下一個鏡像站或映像檔倉庫本身下載"
         ),
         Finding::ServiceRunning { unit } => format!("{unit} 正在執行"),
+        Finding::ServiceDisabled { unit } => format!("{unit} 未設定為開機時自動啟動。請執行 sudo systemctl enable {unit}。"),
         Finding::ServiceStopped { unit } => format!(
             "{unit} 未執行，請用 `sudo journalctl -u {unit} -n 100` 查看原因，再用 `sudo \
              systemctl restart {unit}` 重新啟動"
