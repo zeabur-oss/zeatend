@@ -2,6 +2,14 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.1.8 (2026-12-15)
+
+### Fixes
+
+#### K3s servers and agents start at boot after an upgrade
+
+An upgrade could leave a running service disabled. Run `zeatend apply` again to restore startup at boot without restarting an otherwise unchanged service. `zeatend doctor` now warns when the service is disabled.
+
 ## 0.1.7 (2026-12-12)
 
 ### Fixes
