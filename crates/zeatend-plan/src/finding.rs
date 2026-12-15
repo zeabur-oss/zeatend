@@ -365,6 +365,12 @@ pub enum Finding {
         /// The systemd unit.
         unit: &'static str,
     },
+    /// The service is not enabled at boot.
+    #[serde(rename = "service.disabled")]
+    ServiceDisabled {
+        /// The systemd unit.
+        unit: &'static str,
+    },
     /// The service does not run.
     #[serde(rename = "service.stopped")]
     ServiceStopped {
@@ -623,9 +629,10 @@ impl Finding {
             | Self::CryptNo { .. }
             | Self::CryptUnknown { .. } => Topic::DiskEncryption,
             Self::DockerNone | Self::DockerFound { .. } | Self::ForwardDrop => Topic::Docker,
-            Self::NotInstalled | Self::ServiceRunning { .. } | Self::ServiceStopped { .. } => {
-                Topic::Service
-            }
+            Self::NotInstalled
+            | Self::ServiceDisabled { .. }
+            | Self::ServiceRunning { .. }
+            | Self::ServiceStopped { .. } => Topic::Service,
             Self::ApiReady | Self::ApiDown { .. } => Topic::Api,
             Self::RecordOk { .. } | Self::RecordMissing { .. } | Self::RecordNewer { .. } => {
                 Topic::InstallRecord
@@ -702,7 +709,8 @@ impl Finding {
             | Self::IptablesOk
             | Self::LocalhostOk
             | Self::DnsSearchOk { .. } => Status::Pass,
-            Self::TimeDrift
+            Self::ServiceDisabled { .. }
+            | Self::TimeDrift
             | Self::TimeUnknown
             | Self::SwapOn
             | Self::SwapUnknown
