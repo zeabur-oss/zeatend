@@ -137,8 +137,6 @@ const SCREENS: Screens = Screens {
 
     reading_host: "正在讀取主機資訊",
     left: |unit| format!("安裝會在 {unit} 中繼續。執行 `sudo zeatend` 即可再次查看進度。"),
-    no_terminal: "zeatend 需要在終端機中開啟畫面。若沒有終端機，請先編寫 \
-                  /etc/zeatend/config.yaml，再執行：\n  sudo zeatend plan\n  sudo zeatend apply",
     needs_root: "請以 root 身分執行 zeatend：sudo zeatend",
     needs_systemd: "此主機未使用 systemd，無法開啟畫面。請先編寫 /etc/zeatend/config.yaml，\
                     再執行 sudo zeatend apply --foreground",

@@ -158,8 +158,6 @@ const SCREENS: Screens = Screens {
 
     reading_host: "Reading the host",
     left: |unit| format!("The install goes on in {unit}. Run `sudo zeatend` to follow it again."),
-    no_terminal: "zeatend opens its screens in a terminal. Without one, write \
-                  /etc/zeatend/config.yaml and run:\n  sudo zeatend plan\n  sudo zeatend apply",
     needs_root: "run zeatend as root: sudo zeatend",
     needs_systemd: "this host does not run systemd, which the screens need. Write \
                     /etc/zeatend/config.yaml and run sudo zeatend apply --foreground",
