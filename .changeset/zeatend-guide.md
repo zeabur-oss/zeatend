@@ -1,5 +1,5 @@
 ---
-default: minor
+default: patch
 ---
 
 # `zeatend guide` for agents, and no install screens without a terminal
