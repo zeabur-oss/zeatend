@@ -25,8 +25,9 @@ back up the data, and run `sudo zeatend apply`.
 
 ## 2. On the new server
 
-Install zeatend of the same version: see `zeatend guide install`, step 1, and set
-`version=` to the output of `zeatend --version` on the cluster server. Then run the commands
+Install zeatend of the same version: see `zeatend guide install`, step 1. Replace the first
+line with `version=v` and the number that `zeatend --version` prints on the cluster server,
+such as `version=v0.1.8`. Then run the commands
 that `node add` printed, as root. See `zeatend guide join`.
 
 ## 3. Back on the cluster server

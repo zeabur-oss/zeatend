@@ -415,18 +415,20 @@ const EXIT_NEEDS_PERSON: u8 = 4;
 const NO_TERMINAL: &str = "error: the install screens need a terminal. Run `zeatend guide` for \
                            the commands to use instead";
 
-/// Whether the install screens can open: a terminal on stdin and on stderr.
+/// Whether the install screens can open: a terminal on stdin and on stderr, and on stdout, which
+/// they draw on.
 fn screens_have_a_terminal() -> bool {
     use std::io::IsTerminal as _;
     has_terminal(
         std::io::stdin().is_terminal(),
         std::io::stderr().is_terminal(),
+        std::io::stdout().is_terminal(),
     )
 }
 
 /// The decision of [`screens_have_a_terminal`], from what it reads.
-const fn has_terminal(stdin: bool, stderr: bool) -> bool {
-    stdin && stderr
+const fn has_terminal(stdin: bool, stderr: bool, stdout: bool) -> bool {
+    stdin && stderr && stdout
 }
 
 /// How long a command waits for its events when it ends.
@@ -626,11 +628,12 @@ mod tests {
     }
 
     #[test]
-    fn the_screens_open_only_with_a_terminal_on_stdin_and_stderr() {
-        assert!(has_terminal(true, true));
-        assert!(!has_terminal(true, false));
-        assert!(!has_terminal(false, true));
-        assert!(!has_terminal(false, false));
+    fn the_screens_open_only_with_a_terminal_on_stdin_stderr_and_stdout() {
+        assert!(has_terminal(true, true, true));
+        assert!(!has_terminal(true, false, true));
+        assert!(!has_terminal(false, true, true));
+        assert!(!has_terminal(true, true, false));
+        assert!(!has_terminal(false, false, false));
     }
 
     #[test]
