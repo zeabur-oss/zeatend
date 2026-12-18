@@ -3,6 +3,7 @@
 
 mod apply;
 mod doctor;
+mod guide;
 mod i18n;
 mod installer;
 mod join;
@@ -33,7 +34,10 @@ use zeatend_plan::telemetry::Via;
 
 /// Install K3s, RKE2 or `KubeSolo` on this Linux host, hardened to the CIS benchmark, from one
 /// configuration file. A file with a `join` section joins this host to an existing K3s or RKE2
-/// cluster instead. Without a command, zeatend opens its install screens.
+/// cluster instead. Without a command, zeatend opens its install screens, which need a terminal.
+///
+/// Agents and scripts: run `zeatend guide` first. It lists the steps to install, join, add a
+/// node, check and uninstall.
 #[derive(Debug, Parser)]
 #[command(name = "zeatend", version, about)]
 struct Cli {
@@ -91,6 +95,9 @@ enum Command {
     /// Check this host and the cluster on it. Exits 0 when all is well, 1 for a warning, 2 for
     /// something critical and 3 when the checks cannot run, as monitoring plugins do.
     Doctor,
+    /// Print the steps and rules for an agent: `guide` lists the topics and the rules, `guide
+    /// TOPIC` prints one. Start here without a terminal.
+    Guide(guide::GuideArgs),
     /// Add nodes to this K3s or RKE2 cluster. Run it on a server.
     Node {
         #[command(subcommand)]
@@ -352,6 +359,13 @@ impl InstallError {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(Command::Guide(args)) = &cli.command {
+        return guide::run(args);
+    }
+    if cli.command.is_none() && !screens_have_a_terminal() {
+        output::err(NO_TERMINAL);
+        return ExitCode::from(EXIT_NEEDS_PERSON);
+    }
     let via = match (&cli.command, cli.via) {
         (None, _) | (_, ViaArg::Tui) => Via::Tui,
         (Some(_), ViaArg::Cli) => Via::Cli,
@@ -390,6 +404,28 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The exit code for a run that needs a decision from the person.
+const EXIT_NEEDS_PERSON: u8 = 4;
+/// What `zeatend` alone prints when the install screens have no terminal.
+const NO_TERMINAL: &str = "error: the install screens need a terminal. Run `zeatend guide` for \
+                           the commands to use instead";
+
+/// Whether the install screens can open: a terminal on stdin and on stderr, and on stdout, which
+/// they draw on.
+fn screens_have_a_terminal() -> bool {
+    use std::io::IsTerminal as _;
+    has_terminal(
+        std::io::stdin().is_terminal(),
+        std::io::stderr().is_terminal(),
+        std::io::stdout().is_terminal(),
+    )
+}
+
+/// The decision of [`screens_have_a_terminal`], from what it reads.
+const fn has_terminal(stdin: bool, stderr: bool, stdout: bool) -> bool {
+    stdin && stderr && stdout
 }
 
 /// How long a command waits for its events when it ends.
@@ -444,6 +480,7 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
         | Command::Plan { .. }
         | Command::Uninstall { .. }
         | Command::Doctor
+        | Command::Guide(_)
         | Command::Node { .. } => None,
     };
     let reviewed = reviewed.as_ref();
@@ -474,7 +511,10 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
             apply::show_plan(&config, *json).await
         }
         (Command::Apply { .. }, Document::Install(config)) => apply::run(&config, reviewed).await,
-        (Command::Uninstall { .. } | Command::Doctor | Command::Node { .. }, _) => Ok(()),
+        (
+            Command::Uninstall { .. } | Command::Doctor | Command::Guide(_) | Command::Node { .. },
+            _,
+        ) => Ok(()),
     }
 }
 
@@ -579,6 +619,15 @@ mod tests {
                 "{removed}"
             );
         }
+    }
+
+    #[test]
+    fn the_screens_open_only_with_a_terminal_on_stdin_stderr_and_stdout() {
+        assert!(has_terminal(true, true, true));
+        assert!(!has_terminal(true, false, true));
+        assert!(!has_terminal(false, true, true));
+        assert!(!has_terminal(true, true, false));
+        assert!(!has_terminal(false, false, false));
     }
 
     #[test]

@@ -7,7 +7,11 @@ Run `zeatend` as root on the server it sets up. Every command reads the configur
 
 ## zeatend
 
-With no command, `sudo zeatend` opens the install screens. They show the server and its checks, ask for the distribution, the API server's address and DNS name and the node name, and show the plan. Your choices go into the configuration file, and the install runs as with `zeatend apply`. The screens speak English, 繁體中文 or 简体中文, from the locale; F2 changes the language. A terminal that can't show Chinese, such as the Linux console, gets English. The screens need root and systemd, and set up a first server only.
+With no command, `sudo zeatend` opens the install screens. They show the server and its checks, ask for the distribution, the API server's address and DNS name and the node name, and show the plan. Your choices go into the configuration file, and the install runs as with `zeatend apply`. The screens speak English, 繁體中文 or 简体中文, from the locale; F2 changes the language. A terminal that can't show Chinese, such as the Linux console, gets English. The screens need root and systemd, and set up a first server only. Without a terminal on stdin, stderr and stdout, `zeatend` with no command opens nothing: it prints a line that points to `zeatend guide` and exits 4.
+
+## zeatend guide
+
+Prints the steps to use zeatend, for an agent or a script that has only the binary. `zeatend guide` lists the topics and the rules. `zeatend guide <topic>` prints one: `install`, `join`, `add-node`, `check`, `uninstall` or `output`. The text is part of the binary, so it matches the version. An unknown topic exits 2.
 
 ## zeatend plan
 
