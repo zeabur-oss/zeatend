@@ -329,7 +329,7 @@ impl Progress {
             }
             Event::DownloadEnd => self.download = None,
             Event::Done => self.end = Some(End::Done),
-            Event::Failed { error } => self.end = Some(End::Failed(error)),
+            Event::Failed { error, .. } => self.end = Some(End::Failed(error)),
         }
     }
 

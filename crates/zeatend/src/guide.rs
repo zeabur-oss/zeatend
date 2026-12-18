@@ -148,10 +148,17 @@ mod tests {
 
     #[test]
     fn continuations_sudo_pipes_and_redirects_are_one_command() {
-        let text = "```sh\nsudo zeatend plan \\\n  --config \"my one.yaml\" --json | jq . > plan.json\n```\n";
+        let text = "```sh\nsudo zeatend plan \\\n  --config \"my one.yaml\" --output json | jq . > plan.json\n```\n";
         assert_eq!(
             commands(text),
-            [["zeatend", "plan", "--config", "my one.yaml", "--json"]]
+            [[
+                "zeatend",
+                "plan",
+                "--config",
+                "my one.yaml",
+                "--output",
+                "json"
+            ]]
         );
     }
 

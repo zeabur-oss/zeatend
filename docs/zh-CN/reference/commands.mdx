@@ -3,7 +3,7 @@ title: 命令
 description: 各个 zeatend 命令的用途、选项和退出码。
 ---
 
-在需要配置的服务器上，以 root 身份运行 `zeatend`。每个命令都会读取配置文件，默认路径是 `/etc/zeatend/config.yaml`，也可以用 `--config <file>`（`-c`）指定其他文件。`--no-telemetry` 会在这次运行时关闭[体验计划](telemetry.mdx)。`zeatend --help` 和 `zeatend <command> --help` 说明了相同的命令和选项。
+在需要配置的服务器上，以 root 身份运行 `zeatend`。每个命令都会读取配置文件，默认路径是 `/etc/zeatend/config.yaml`，也可以用 `--config <file>`（`-c`）指定其他文件。`--output json`（默认为 `text`）会以一份 JSON 输出 `plan` 和 `doctor` 的结果，以 JSON Lines 输出 `apply` 的进度，错误则以一个 JSON 对象输出到 stderr。`--no-telemetry` 会在这次运行时关闭[体验计划](telemetry.mdx)。`zeatend --help` 和 `zeatend <command> --help` 说明了相同的命令和选项。
 
 ## zeatend
 
@@ -19,7 +19,7 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 | 选项 | 含义 |
 | --- | --- |
-| `--json` | 以 JSON 格式输出安装计划，不运行主机检查。`apply --plan` 可以读取这份输出。大小以字节、时间以毫秒表示，字段名称以 `Bytes` 或 `Ms` 结尾，例如 `memoryBytes` 和 `medianMs`。 |
+| `--output json` | 以 JSON 格式输出安装计划，不运行主机检查。`apply --plan` 可以读取这份输出。大小以字节、时间以毫秒表示，字段名称以 `Bytes` 或 `Ms` 结尾，例如 `memoryBytes` 和 `medianMs`。 |
 
 对于加入集群的节点，`plan` 还会测量到服务器的往返时间，并检查当前服务器能连接对方的哪些端口。
 
@@ -29,9 +29,9 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 | 选项 | 含义 |
 | --- | --- |
-| `--plan <file>` | 应用 `plan --json` 写入文件的安装计划。如果安装计划要写入的文件、已安装的版本或安装记录在生成后发生变化，则不做任何修改。旧版 Zeatend 生成的计划文件会被拒绝，请重新运行 `zeatend plan --json`。 |
+| `--plan <file>` | 应用 `plan --output json` 写入文件的安装计划。如果安装计划要写入的文件、已安装的版本或安装记录在生成后发生变化，则不做任何修改。旧版 Zeatend 生成的计划文件会被拒绝，请重新运行 `zeatend plan --output json`。 |
 | `--foreground` | 在当前进程中安装，不使用 systemd 单元。会话结束时，安装也会停止。 |
-| `--json` | 以 JSON Lines 格式输出进度。 |
+| `--output json` | 以 JSON Lines 格式输出进度。 |
 
 主机有 systemd 时，安装会在 `zeatend-install-<id>.service` 单元中运行，会话结束后仍会继续。该单元运行期间，`apply` 只显示进度，不会启动新的安装。`journalctl -u 'zeatend-install-*'` 可以查看完整输出。
 
@@ -45,6 +45,8 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 | 1 | 有检查发出警告。 |
 | 2 | 有检查失败。 |
 | 3 | 无法运行检查，例如没有 root 权限。 |
+
+加上 `--output json` 时，`doctor` 会输出一份报告：`status`（`pass`、`warn` 或 `fail`）、`exitCode`，以及 `checks`。每项检查都有 `name`、`status`、检查结果的字段和英文的 `message`。
 
 ## zeatend node add
 
@@ -67,4 +69,6 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 ## 退出码
 
-`plan`、`apply`、`node add` 和 `uninstall` 成功时退出码为 0，出错时为 1。按 Ctrl-C 停止跟踪安装单元时，`apply` 的退出码为 130，安装仍会继续。
+成功时，所有命令的退出码都是 0。出错时，命令运行失败或参数无效为 2，无法连接下载来源或 `doctor` 无法运行检查为 3，需要你做决定时为 4，例如没有 `--yes` 又没有终端的 `uninstall`。`doctor` 有警告时为 1。按 Ctrl-C 停止跟踪安装单元时，`apply` 的退出码为 130，安装仍会继续。
+
+加上 `--output json` 时，错误会以一个 JSON 对象输出到 stderr：`kind`（`failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`）、`detail`，以及接下来要运行的命令 `next`。`next` 不含任何机密。

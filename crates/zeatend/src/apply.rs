@@ -453,7 +453,7 @@ struct ReviewedFacts {
     memory_bytes: u64,
 }
 
-/// The preconditions in a file that `plan --json` printed.
+/// The preconditions in a file that `plan --output json` printed.
 ///
 /// # Errors
 ///
@@ -467,7 +467,7 @@ pub(crate) fn read_reviewed(path: &Path) -> Result<Preconditions, InstallError> 
 ///
 /// # Errors
 ///
-/// When it is not a plan that `plan --json` printed.
+/// When it is not a plan that `plan --output json` printed.
 pub(crate) fn parse_reviewed(path: &Path, text: &[u8]) -> Result<Preconditions, InstallError> {
     serde_json::from_slice::<Reviewed>(text)
         .map(|reviewed| reviewed.preconditions)
@@ -943,7 +943,7 @@ mod tests {
             panic!("a plan file with sizes in MiB was accepted");
         };
         assert!(
-            refused.to_string().contains("zeatend plan --json"),
+            refused.to_string().contains("zeatend plan --output json"),
             "{refused}"
         );
     }

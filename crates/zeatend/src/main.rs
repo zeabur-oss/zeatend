@@ -3,6 +3,7 @@
 
 mod apply;
 mod doctor;
+mod failure;
 mod guide;
 mod i18n;
 mod installer;
@@ -22,15 +23,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use jiff::SignedDuration;
 use zeatend_host::HostError;
-use zeatend_host::progress::Event;
+use zeatend_host::progress::{Event, Kind};
 use zeatend_plan::PlanError;
 use zeatend_plan::config::{Document, Role};
 use zeatend_plan::finding::Finding;
 use zeatend_plan::precondition::Stale;
 use zeatend_plan::telemetry::Via;
+
+use crate::failure::Failure;
 
 /// Install K3s, RKE2 or `KubeSolo` on this Linux host, hardened to the CIS benchmark, from one
 /// configuration file. A file with a `join` section joins this host to an existing K3s or RKE2
@@ -47,6 +50,10 @@ struct Cli {
     /// Send nothing to the experience program.
     #[arg(long, global = true)]
     no_telemetry: bool,
+    /// `json` prints the result of `plan` and `doctor` as one JSON document, the progress of
+    /// `apply` as JSON lines, and an error as one JSON object on stderr.
+    #[arg(long, global = true, value_enum, default_value_t = OutputFormat::Text)]
+    output: OutputFormat,
     /// How the person started this run; the install screens start their unit with `tui`.
     #[arg(long, global = true, hide = true, value_enum, default_value_t = ViaArg::Cli)]
     via: ViaArg,
@@ -55,14 +62,22 @@ struct Cli {
     command: Option<Command>,
 }
 
+/// Output format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum OutputFormat {
+    /// Text for people.
+    Text,
+    /// JSON.
+    Json,
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show what `apply` would install and run its host checks, without changing anything.
-    Plan {
-        /// Print the plan as JSON, without the host checks. `apply --plan` takes this output.
-        #[arg(long)]
-        json: bool,
-    },
+    ///
+    /// With `--output json` it prints the plan as JSON, without the host checks. `apply --plan`
+    /// takes this output.
+    Plan,
     /// Install, or bring an existing install in line with the configuration. Safe to run again.
     ///
     /// On a host with systemd the install runs in the unit `zeatend-install-<id>.service` and
@@ -72,12 +87,9 @@ enum Command {
         /// Run the install in this process, not in a systemd unit. It stops when the session ends.
         #[arg(long)]
         foreground: bool,
-        /// Print the progress as JSON lines on stdout.
-        #[arg(long)]
-        json: bool,
-        /// Apply the plan in this file, which `plan --json` printed. Nothing changes when the host
-        /// or the configuration changed since then: a file the plan writes, the installed release
-        /// or the install record.
+        /// Apply the plan in this file, which `plan --output json` printed. Nothing changes when
+        /// the host or the configuration changed since then: a file the plan writes, the installed
+        /// release or the install record.
         #[arg(long, value_name = "FILE")]
         plan: Option<PathBuf>,
     },
@@ -93,7 +105,8 @@ enum Command {
         delete_volumes: bool,
     },
     /// Check this host and the cluster on it. Exits 0 when all is well, 1 for a warning, 2 for
-    /// something critical and 3 when the checks cannot run, as monitoring plugins do.
+    /// something critical and 3 when the checks cannot run, as monitoring plugins do. With
+    /// `--output json` it prints one report.
     Doctor,
     /// Print the steps and rules for an agent: `guide` lists the topics and the rules, `guide
     /// TOPIC` prints one. Start here without a terminal.
@@ -160,9 +173,9 @@ enum InstallError {
         "stopped following {0}; the install goes on. Run `sudo zeatend apply` to follow it again."
     )]
     Detached(String),
-    /// The install unit reported this error.
-    #[error("{0}")]
-    UnitFailed(String),
+    /// The install unit reported this failure.
+    #[error("{}", .0.detail)]
+    UnitFailed(Failure),
     /// The install unit ended and reported no result.
     #[error("{0} ended without a result; see `journalctl -u {0}`")]
     UnitEnded(String),
@@ -183,9 +196,6 @@ enum InstallError {
     /// The plan of K3s has no `install.sh`.
     #[error("no install.sh for K3s in the plan")]
     NoInstallScript,
-    /// A join configuration without a token.
-    #[error("join: no token or tokenFile")]
-    NoToken,
     /// A configuration file that others can read holds a join token.
     #[error("{} holds a join token and others can read it (mode {mode:o}); chmod 0600 {0}", .path.display())]
     SharedToken {
@@ -203,7 +213,7 @@ enum InstallError {
     /// A file that is not an install record.
     #[error("{}: not an install record", .0.display())]
     NotRecord(PathBuf),
-    /// A file that is not a plan from `plan --json`.
+    /// A file that is not a plan from `plan --output json`.
     #[error("{}", (i18n::messages().not_plan)(&.path.display().to_string(), .reason))]
     NotPlan {
         /// The file.
@@ -358,13 +368,24 @@ impl InstallError {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return usage_error(&error),
+    };
+    let format = cli.output;
     if let Some(Command::Guide(args)) = &cli.command {
         return guide::run(args);
     }
     if cli.command.is_none() && !screens_have_a_terminal() {
-        output::err(NO_TERMINAL);
-        return ExitCode::from(EXIT_NEEDS_PERSON);
+        return match format {
+            OutputFormat::Text => {
+                output::err(NO_TERMINAL);
+                ExitCode::from(Kind::NeedsInput.exit_code())
+            }
+            OutputFormat::Json => Failure::new(Kind::NeedsInput, NO_TERMINAL_DETAIL)
+                .then("zeatend guide")
+                .report(format),
+        };
     }
     let via = match (&cli.command, cli.via) {
         (None, _) | (_, ViaArg::Tui) => Via::Tui,
@@ -377,16 +398,16 @@ async fn main() -> ExitCode {
         return code;
     };
     if matches!(command, Command::Doctor) {
-        return doctor::run(&cli.config).await;
+        return doctor::run(&cli.config, format).await;
     }
-    if let Command::Apply { json: true, .. } = command {
+    let events = matches!(command, Command::Apply { .. }) && format == OutputFormat::Json;
+    if events {
         output::print_json_events();
     }
-    let result = run(&cli.config, command).await;
+    let result = run(&cli.config, command, format).await;
     telemetry::finished(&result);
     // Nobody waits for the install unit, so it waits for its events longer.
-    let json = matches!(command, Command::Apply { json: true, .. });
-    telemetry::flush(if json { FLUSH_UNIT } else { FLUSH }).await;
+    telemetry::flush(if events { FLUSH_UNIT } else { FLUSH }).await;
     match result {
         Ok(()) => {
             output::emit(&Event::Done);
@@ -398,19 +419,46 @@ async fn main() -> ExitCode {
             ExitCode::from(130)
         }
         Err(error) => {
-            output::emit(&Event::Failed {
-                error: error.to_string(),
-            });
-            ExitCode::FAILURE
+            let failure = Failure::from(&error);
+            if events {
+                // The install unit's journal ends with this event; stderr tells the caller.
+                output::emit(&Event::Failed {
+                    error: failure.detail.clone(),
+                    kind: failure.kind,
+                    next: failure.next.clone(),
+                });
+            }
+            failure.report(format)
         }
     }
 }
 
-/// The exit code for a run that needs a decision from the person.
-const EXIT_NEEDS_PERSON: u8 = 4;
+/// Reports a command line that clap refuses. Help and the version print as they are. With
+/// `--output json` anything else is a JSON failure.
+fn usage_error(error: &clap::Error) -> ExitCode {
+    if !error.use_stderr() || !asks_for_json(std::env::args()) {
+        error.exit();
+    }
+    Failure::new(Kind::InvalidCommandLine, error.to_string().trim_end())
+        .then("zeatend guide")
+        .report(OutputFormat::Json)
+}
+
+/// Whether the arguments hold `--output json`, which clap has not parsed when it refuses them.
+fn asks_for_json(args: impl IntoIterator<Item = String>) -> bool {
+    let args: Vec<String> = args.into_iter().collect();
+    args.iter().any(|arg| arg == "--output=json")
+        || args
+            .windows(2)
+            .any(|pair| matches!(pair, [flag, value] if flag == "--output" && value == "json"))
+}
+
 /// What `zeatend` alone prints when the install screens have no terminal.
 const NO_TERMINAL: &str = "error: the install screens need a terminal. Run `zeatend guide` for \
                            the commands to use instead";
+/// The same for `--output json`, as the `detail` of the failure.
+const NO_TERMINAL_DETAIL: &str =
+    "the install screens need a terminal; use a command, as `zeatend guide` shows";
 
 /// Whether the install screens can open: a terminal on stdin and on stderr, and on stdout, which
 /// they draw on.
@@ -430,10 +478,10 @@ const fn has_terminal(stdin: bool, stderr: bool, stdout: bool) -> bool {
 
 /// How long a command waits for its events when it ends.
 const FLUSH: Duration = Duration::from_secs(1);
-/// How long `apply --json`, which the install unit runs, waits for them.
+/// How long `apply --output json`, which the install unit runs, waits for them.
 const FLUSH_UNIT: Duration = Duration::from_secs(6);
 
-async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
+async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(), InstallError> {
     if let Command::Uninstall {
         yes,
         delete_volumes,
@@ -477,7 +525,7 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
             plan: Some(path), ..
         } => Some(apply::read_reviewed(path)?),
         Command::Apply { plan: None, .. }
-        | Command::Plan { .. }
+        | Command::Plan
         | Command::Uninstall { .. }
         | Command::Doctor
         | Command::Guide(_)
@@ -486,13 +534,11 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
     let reviewed = reviewed.as_ref();
     let (document, source) = load::document_or_defaults(config)?;
     telemetry::use_config(document.telemetry());
-    if !matches!(
-        *command,
-        Command::Plan { json: true } | Command::Apply { json: true, .. }
-    ) {
+    let json = format == OutputFormat::Json;
+    if !json {
         telemetry::announce();
     }
-    if !matches!(*command, Command::Plan { json: true }) {
+    if !(json && matches!(command, Command::Plan)) {
         match source {
             load::Source::File => {}
             load::Source::Installer => output::note(&(i18n::messages().no_config_installer)(
@@ -505,11 +551,9 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
         }
     }
     match (command, document) {
-        (Command::Plan { json }, Document::Join(config)) => join::show_plan(&config, *json).await,
+        (Command::Plan, Document::Join(config)) => join::show_plan(&config, json).await,
         (Command::Apply { .. }, Document::Join(config)) => join::apply(&config, reviewed).await,
-        (Command::Plan { json }, Document::Install(config)) => {
-            apply::show_plan(&config, *json).await
-        }
+        (Command::Plan, Document::Install(config)) => apply::show_plan(&config, json).await,
         (Command::Apply { .. }, Document::Install(config)) => apply::run(&config, reviewed).await,
         (
             Command::Uninstall { .. } | Command::Doctor | Command::Guide(_) | Command::Node { .. },
@@ -534,15 +578,15 @@ mod tests {
 
     #[test]
     fn plan_apply_uninstall_and_doctor_are_the_commands() {
-        let cli = Cli::try_parse_from(["zeatend", "plan", "--json"]).unwrap();
-        assert!(matches!(cli.command.unwrap(), Command::Plan { json: true }));
+        let cli = Cli::try_parse_from(["zeatend", "plan", "--output", "json"]).unwrap();
+        assert!(matches!(cli.command.unwrap(), Command::Plan));
+        assert_eq!(cli.output, OutputFormat::Json);
         assert_eq!(cli.config, PathBuf::from(load::DEFAULT_CONFIG));
         let cli = Cli::try_parse_from(["zeatend", "apply", "--config", "/tmp/c.yaml"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::Apply {
                 foreground: false,
-                json: false,
                 plan: None
             }
         ));
@@ -556,12 +600,12 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(cli.via, ViaArg::Tui);
+        assert_eq!(cli.output, OutputFormat::Json);
         assert!(cli.no_telemetry);
         assert!(matches!(
             cli.command.unwrap(),
             Command::Apply {
                 foreground: true,
-                json: true,
                 plan: Some(plan)
             } if plan == Path::new("/run/zeatend/p.json")
         ));
@@ -613,6 +657,7 @@ mod tests {
                 }
             } if ttl == Duration::from_mins(30)
         ));
+        assert!(Cli::try_parse_from(["zeatend", "plan", "--json"]).is_err());
         for removed in ["gui", "manifests", "setup-link"] {
             assert!(
                 Cli::try_parse_from(["zeatend", removed]).is_err(),
@@ -628,6 +673,22 @@ mod tests {
         assert!(!has_terminal(false, true, true));
         assert!(!has_terminal(true, true, false));
         assert!(!has_terminal(false, false, false));
+    }
+
+    #[test]
+    fn json_output_is_found_in_the_arguments_clap_refuses() {
+        let args = |list: &[&str]| asks_for_json(list.iter().map(|arg| (*arg).to_owned()));
+        assert!(args(&["zeatend", "--output", "json", "nope"]));
+        assert!(args(&["zeatend", "nope", "--output=json"]));
+        assert!(!args(&["zeatend", "nope"]));
+        assert!(!args(&["zeatend", "--output", "text", "json"]));
+    }
+
+    #[test]
+    fn a_refused_command_line_is_one_json_failure() {
+        let error = Cli::try_parse_from(["zeatend", "--output", "json", "nope"]).unwrap_err();
+        assert!(error.use_stderr());
+        assert_eq!(error.exit_code(), 2);
     }
 
     #[test]
