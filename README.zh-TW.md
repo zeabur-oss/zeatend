@@ -16,6 +16,16 @@ Zeatend 屬於 Zeabur 的開源專案，目前還在早期開發階段。
 
 ## 安裝
 
+### 交給 Agent 安裝
+
+先把 `zeabur-oss` skill 加到你的 Agent：
+
+```sh
+npx skills add zeabur-oss/zeabur
+```
+
+這個 skill 會讓 Agent 先執行 `zeatend guide`。詳見[用 Agent 安裝](https://oss.zeabur.com/zh-TW/docs/zeabur/install/agent)。如果你之前加過舊的 `zeabur` 和 `zeabur-install` skill，用 `npx skills remove zeabur zeabur-install` 移除。
+
 ### 需要的主機
 
 - 一台以 systemd 啟動的 Linux 主機，處理器是 x86-64（amd64）或 ARM64（arm64）。K3s、RKE2 和 KubeSolo 都以 systemd 服務執行，所以主機沒有 systemd 時，`zeatend apply` 不會開始安裝。

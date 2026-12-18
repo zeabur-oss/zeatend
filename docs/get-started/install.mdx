@@ -21,6 +21,14 @@ The agent shows you the plan and the host checks and asks before it installs.
 
 The agent can't use the install screens, so it follows [Install with commands](install-with-commands.mdx).
 
+Add the `zeabur-oss` skill to your agent:
+
+```sh
+npx skills add zeabur-oss/zeabur
+```
+
+The skill has the agent run `zeatend guide` first. See [Install with an agent](https://oss.zeabur.com/docs/zeabur/install/agent). If you added the old `zeabur` and `zeabur-install` skills, remove them with `npx skills remove zeabur zeabur-install`.
+
 ## Before you begin
 
 - **A Linux server that boots with systemd**, on x86-64 or ARM64, with root access through `sudo`. See [Supported servers](../reference/hosts.mdx) for memory, disk and ports.
