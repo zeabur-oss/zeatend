@@ -51,7 +51,7 @@ pub(crate) fn emit(event: &Event) {
             }
         }
         Event::Done => {}
-        Event::Failed { error } => err(&format!("error: {error}")),
+        Event::Failed { error, .. } => err(&format!("error: {error}")),
     }
 }
 

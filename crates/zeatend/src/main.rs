@@ -26,14 +26,14 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 use jiff::SignedDuration;
 use zeatend_host::HostError;
-use zeatend_host::progress::Event;
+use zeatend_host::progress::{Event, Kind};
 use zeatend_plan::PlanError;
 use zeatend_plan::config::{Document, Role};
 use zeatend_plan::finding::Finding;
 use zeatend_plan::precondition::Stale;
 use zeatend_plan::telemetry::Via;
 
-use crate::failure::{Failure, Kind};
+use crate::failure::Failure;
 
 /// Install K3s, RKE2 or `KubeSolo` on this Linux host, hardened to the CIS benchmark, from one
 /// configuration file. A file with a `join` section joins this host to an existing K3s or RKE2
@@ -173,9 +173,9 @@ enum InstallError {
         "stopped following {0}; the install goes on. Run `sudo zeatend apply` to follow it again."
     )]
     Detached(String),
-    /// The install unit reported this error.
-    #[error("{0}")]
-    UnitFailed(String),
+    /// The install unit reported this failure.
+    #[error("{}", .0.detail)]
+    UnitFailed(Failure),
     /// The install unit ended and reported no result.
     #[error("{0} ended without a result; see `journalctl -u {0}`")]
     UnitEnded(String),
@@ -196,9 +196,6 @@ enum InstallError {
     /// The plan of K3s has no `install.sh`.
     #[error("no install.sh for K3s in the plan")]
     NoInstallScript,
-    /// A join configuration without a token.
-    #[error("join: no token or tokenFile")]
-    NoToken,
     /// A configuration file that others can read holds a join token.
     #[error("{} holds a join token and others can read it (mode {mode:o}); chmod 0600 {0}", .path.display())]
     SharedToken {
@@ -427,6 +424,8 @@ async fn main() -> ExitCode {
                 // The install unit's journal ends with this event; stderr tells the caller.
                 output::emit(&Event::Failed {
                     error: failure.detail.clone(),
+                    kind: failure.kind,
+                    next: failure.next.clone(),
                 });
             }
             failure.report(format)

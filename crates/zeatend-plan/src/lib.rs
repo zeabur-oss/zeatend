@@ -32,6 +32,9 @@ pub enum PlanError {
     /// The configuration file.
     #[error("configuration: {0}")]
     Config(String),
+    /// A join configuration without `token` and `tokenFile`; the person has to supply one.
+    #[error("join: set tokenFile (a file, mode 0600, holding the join token) or token")]
+    NoJoinToken,
     /// The install record was written by a newer zeatend.
     #[error(
         "this host was installed with zeatend {recorded}, which is newer than this one ({own}). \

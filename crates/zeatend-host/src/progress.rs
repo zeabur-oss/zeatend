@@ -42,7 +42,43 @@ pub enum Event {
     Failed {
         /// The error.
         error: String,
+        /// What went wrong, which sets the exit code of the command that follows the install.
+        #[serde(default)]
+        kind: Kind,
+        /// Commands to run next. They hold no secret.
+        #[serde(default)]
+        next: Vec<String>,
     },
+}
+
+/// What went wrong, for the `kind` field of a failure and the exit code.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// The command ran and failed.
+    #[default]
+    Failed,
+    /// A flag or value is wrong.
+    InvalidCommandLine,
+    /// A download or a service on the network cannot be reached.
+    Unreachable,
+    /// The checks of `doctor` cannot run, such as without root.
+    CannotCheck,
+    /// A required value is missing, or a question has no terminal to ask on; the person has to
+    /// decide.
+    NeedsInput,
+}
+
+impl Kind {
+    /// The process exit code.
+    #[must_use]
+    pub const fn exit_code(self) -> u8 {
+        match self {
+            Self::Failed | Self::InvalidCommandLine => 2,
+            Self::Unreachable | Self::CannotCheck => 3,
+            Self::NeedsInput => 4,
+        }
+    }
 }
 
 impl Event {
@@ -115,8 +151,15 @@ mod tests {
             (
                 Event::Failed {
                     error: "the host is not ready".to_owned(),
+                    kind: Kind::Unreachable,
+                    next: vec!["zeatend doctor".to_owned()],
                 },
-                json!({"event": "failed", "error": "the host is not ready"}),
+                json!({
+                    "event": "failed",
+                    "error": "the host is not ready",
+                    "kind": "unreachable",
+                    "next": ["zeatend doctor"]
+                }),
             ),
         ];
         for (event, expected) in cases {
@@ -125,6 +168,19 @@ mod tests {
             assert!(!line.contains('\n'), "{line}");
             assert_eq!(Event::parse(&line), Some(event));
         }
+    }
+
+    #[test]
+    fn a_failed_event_without_a_kind_is_a_plain_failure() {
+        let line = json!({"event": "failed", "error": "no"}).to_string();
+        assert_eq!(
+            Event::parse(&line),
+            Some(Event::Failed {
+                error: "no".to_owned(),
+                kind: Kind::Failed,
+                next: Vec::new()
+            })
+        );
     }
 
     #[test]
@@ -147,7 +203,9 @@ mod tests {
         assert!(Event::Done.is_last());
         assert!(
             Event::Failed {
-                error: String::new()
+                error: String::new(),
+                kind: Kind::Failed,
+                next: Vec::new()
             }
             .is_last()
         );

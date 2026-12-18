@@ -381,12 +381,7 @@ impl JoinConfig {
                     "join: set token or tokenFile, not both".to_owned(),
                 ));
             }
-            (None, None) => {
-                return Err(PlanError::Config(
-                    "join: set tokenFile (a file, mode 0600, holding the join token) or token"
-                        .to_owned(),
-                ));
-            }
+            (None, None) => return Err(PlanError::NoJoinToken),
             (Some(token), None) => {
                 check_token(token, join.role)?;
             }

@@ -4,40 +4,14 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 use zeatend_host::HostError;
+pub(crate) use zeatend_host::progress::Kind;
+use zeatend_plan::PlanError;
 
 use crate::{InstallError, OutputFormat, output};
 
-/// What went wrong, for the `kind` field and the exit code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Kind {
-    /// The command ran and failed.
-    Failed,
-    /// A flag or value is wrong.
-    InvalidCommandLine,
-    /// A download or a service on the network cannot be reached.
-    Unreachable,
-    /// The checks of `doctor` cannot run, such as without root.
-    CannotCheck,
-    /// A required value is missing, or a question has no terminal to ask on; the person has to
-    /// decide.
-    NeedsInput,
-}
-
-impl Kind {
-    /// The process exit code.
-    pub(crate) const fn exit_code(self) -> u8 {
-        match self {
-            Self::Failed | Self::InvalidCommandLine => 2,
-            Self::Unreachable | Self::CannotCheck => 3,
-            Self::NeedsInput => 4,
-        }
-    }
-}
-
 /// A failed command. As JSON on stderr it is `{"kind", "detail", "next"}`; `next` never holds a
 /// secret or a link.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct Failure {
     /// What went wrong.
     pub kind: Kind,
@@ -81,14 +55,14 @@ impl From<&InstallError> for Failure {
         let (kind, next): (Kind, &[&str]) = match error {
             E::Host(HostError::Download { .. }) => (Kind::Unreachable, &[]),
             E::NoTerminal => (Kind::NeedsInput, &["zeatend guide uninstall"]),
-            E::NoToken => (Kind::NeedsInput, &["zeatend guide join"]),
+            E::Plan(PlanError::NoJoinToken) => (Kind::NeedsInput, &["zeatend guide join"]),
             E::NoInternalIp(_) => (Kind::NeedsInput, &["zeatend guide add-node"]),
+            E::UnitFailed(failure) => return failure.clone(),
             E::NotPlan { .. } | E::Stale(_) => (Kind::Failed, &["zeatend plan --output json"]),
             E::Blocked(_) | E::HostNotReady => (Kind::Failed, &["zeatend doctor"]),
             E::Plan(_)
             | E::Host(_)
             | E::Detached(_)
-            | E::UnitFailed(_)
             | E::UnitEnded(_)
             | E::StepOrder { .. }
             | E::NoInstallScript
@@ -159,7 +133,14 @@ mod tests {
             Kind::Unreachable
         );
         assert_eq!(kind(InstallError::NoTerminal), Kind::NeedsInput);
-        assert_eq!(kind(InstallError::NoToken), Kind::NeedsInput);
+        assert_eq!(
+            kind(InstallError::Plan(PlanError::NoJoinToken)),
+            Kind::NeedsInput
+        );
+        let unit = Failure::new(Kind::Unreachable, "downloading").then("zeatend doctor");
+        let failure = Failure::from(&InstallError::UnitFailed(unit));
+        assert_eq!(failure.kind, Kind::Unreachable);
+        assert_eq!(failure.next, ["zeatend doctor"]);
         assert_eq!(kind(InstallError::NotConfirmed), Kind::Failed);
         assert_eq!(kind(InstallError::HostNotReady), Kind::Failed);
         assert_eq!(kind(InstallError::Host(HostError::Random)), Kind::Failed);

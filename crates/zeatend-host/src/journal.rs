@@ -314,7 +314,7 @@ mod tests {
     fn a_failed_install_ends_with_its_error() {
         let (events, other) = events(FAILED, FAILED_UNIT);
         assert_eq!(other, Vec::<String>::new());
-        let [Event::Failed { error }] = events.as_slice() else {
+        let [Event::Failed { error, .. }] = events.as_slice() else {
             panic!("{events:?}");
         };
         assert!(
