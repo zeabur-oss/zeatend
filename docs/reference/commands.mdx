@@ -3,11 +3,15 @@ title: Commands
 description: What each zeatend command does, its flags, and its exit codes.
 ---
 
-Run `zeatend` as root on the server it sets up. Every command reads the configuration file, `/etc/zeatend/config.yaml` unless `--config <file>` (`-c`) names another. `--no-telemetry` turns off the [experience program](telemetry.mdx) for that run. `zeatend --help` and `zeatend <command> --help` describe the same commands and flags.
+Run `zeatend` as root on the server it sets up. Every command reads the configuration file, `/etc/zeatend/config.yaml` unless `--config <file>` (`-c`) names another. `--output json` (`text` is the default) prints the result of `plan` and `doctor` as one JSON document, the progress of `apply` as JSON lines, and an error as one JSON object on stderr. `--no-telemetry` turns off the [experience program](telemetry.mdx) for that run. `zeatend --help` and `zeatend <command> --help` describe the same commands and flags.
 
 ## zeatend
 
-With no command, `sudo zeatend` opens the install screens. They show the server and its checks, ask for the distribution, the API server's address and DNS name and the node name, and show the plan. Your choices go into the configuration file, and the install runs as with `zeatend apply`. The screens speak English, 繁體中文 or 简体中文, from the locale; F2 changes the language. A terminal that can't show Chinese, such as the Linux console, gets English. The screens need root and systemd, and set up a first server only.
+With no command, `sudo zeatend` opens the install screens. They show the server and its checks, ask for the distribution, the API server's address and DNS name and the node name, and show the plan. Your choices go into the configuration file, and the install runs as with `zeatend apply`. The screens speak English, 繁體中文 or 简体中文, from the locale; F2 changes the language. A terminal that can't show Chinese, such as the Linux console, gets English. The screens need root and systemd, and set up a first server only. Without a terminal on stdin, stderr and stdout, `zeatend` with no command opens nothing: it prints a line that points to `zeatend guide` and exits 4.
+
+## zeatend guide
+
+Prints the steps to use zeatend, for an agent or a script that has only the binary. `zeatend guide` lists the topics and the rules. `zeatend guide <topic>` prints one: `install`, `join`, `add-node`, `check`, `uninstall` or `output`. The text is part of the binary, so it matches the version. An unknown topic exits 2.
 
 ## zeatend plan
 
@@ -15,7 +19,7 @@ Shows what `apply` would install, and runs the host checks. Changes nothing.
 
 | Flag | Meaning |
 | --- | --- |
-| `--json` | Print the plan as JSON, without the host checks. `apply --plan` takes this output. Sizes are in bytes and times in milliseconds, and the field names end in `Bytes` or `Ms`, such as `memoryBytes` and `medianMs`. |
+| `--output json` | Print the plan as JSON, without the host checks. `apply --plan` takes this output. Sizes are in bytes and times in milliseconds, and the field names end in `Bytes` or `Ms`, such as `memoryBytes` and `medianMs`. |
 
 For a node that joins, `plan` also measures the round-trip time to the server and checks which of its ports this server reaches.
 
@@ -25,9 +29,9 @@ Installs, or brings an install in line with the configuration. It's safe to run 
 
 | Flag | Meaning |
 | --- | --- |
-| `--plan <file>` | Apply the plan that `plan --json` wrote to the file. Nothing changes if, since then, a file the plan writes, the installed release or the install record has changed. A plan file from an older Zeatend is refused: run `zeatend plan --json` again. |
+| `--plan <file>` | Apply the plan that `plan --output json` wrote to the file. Nothing changes if, since then, a file the plan writes, the installed release or the install record has changed. A plan file from an older Zeatend is refused: run `zeatend plan --output json` again. |
 | `--foreground` | Run the install in this process, not in a systemd unit. It stops when the session ends. |
-| `--json` | Print the progress as JSON lines. |
+| `--output json` | Print the progress as JSON lines. |
 
 On a host with systemd, the install runs in the unit `zeatend-install-<id>.service` and goes on when your session ends. While that unit runs, `apply` shows its progress and starts nothing new. `journalctl -u 'zeatend-install-*'` has the full output.
 
@@ -41,6 +45,8 @@ Checks the server and the cluster on it: the host checks, the service, the API s
 | 1 | A check warned. |
 | 2 | A check failed. |
 | 3 | The checks couldn't run, such as without root. |
+
+With `--output json`, `doctor` prints one report: `status` (`pass`, `warn` or `fail`), `exitCode` and `checks`, each with its `name`, `status`, the values of the finding and a `message` in English.
 
 ## zeatend node add
 
@@ -63,4 +69,6 @@ Removes K3s, RKE2 or KubeSolo and Zeatend's files from this server. It shows wha
 
 ## Exit codes
 
-`plan`, `apply`, `node add` and `uninstall` exit 0 on success and 1 on an error. `apply` exits 130 when you stop following the install unit with Ctrl-C; the install goes on.
+Every command exits 0 on success. An error exits 2 when the command failed or its command line is invalid, 3 when a download can't be reached or `doctor` can't run its checks, and 4 when it needs a decision from you, such as `uninstall` without `--yes` and without a terminal. `doctor` exits 1 for a warning. `apply` exits 130 when you stop following the install unit with Ctrl-C; the install goes on.
+
+With `--output json`, an error is one JSON object on stderr: `kind` (`failed`, `invalid_command_line`, `unreachable`, `cannot_check` or `needs_input`), `detail` and `next`, the commands to run next. `next` holds no secret.

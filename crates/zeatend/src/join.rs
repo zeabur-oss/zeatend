@@ -6,6 +6,7 @@ use std::time::Duration;
 use k8s_openapi::api::core::v1::Node;
 use zeatend_host::kubectl::{self, Kubectl};
 use zeatend_host::{facts, files, longhorn, network, systemd};
+use zeatend_plan::PlanError;
 use zeatend_plan::cluster::{HostFile, Rancher};
 use zeatend_plan::config::{self, JoinConfig, Role};
 use zeatend_plan::finding::Status;
@@ -31,7 +32,7 @@ fn token(config: &JoinConfig) -> Result<String, InstallError> {
             config::check_token(&token, config.join.role)?;
             Ok(token)
         }
-        (None, None) => Err(InstallError::NoToken),
+        (None, None) => Err(PlanError::NoJoinToken.into()),
     }
 }
 

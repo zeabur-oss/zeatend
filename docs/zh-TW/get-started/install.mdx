@@ -21,13 +21,14 @@ Agent 會顯示安裝計畫與主機檢查結果，等你確認後才安裝。
 
 Agent 不能操作安裝畫面，會照[用指令安裝](install-with-commands.mdx)的步驟執行。
 
-先把 `zeabur-oss` skill 加到你的 Agent：
+把 Zeatend skill 加到你的 Agent：
 
 ```sh
-npx skills add zeabur-oss/zeabur
+npx skills add zeabur-oss/zeatend
 ```
 
-這個 skill 會讓 Agent 先執行 `zeatend guide`。詳見[用 Agent 安裝](https://oss.zeabur.com/zh-TW/docs/zeabur/install/agent)。如果你之前加過舊的 `zeabur` 和 `zeabur-install` skill，用 `npx skills remove zeabur zeabur-install` 移除。
+這個 skill 會讓 Agent 先執行 `zeatend guide`。如果你使用 Zeabur 開源版，改加 `zeabur-oss/zeabur` 即可，它也涵蓋 Zeatend。
+
 
 ## 開始之前
 

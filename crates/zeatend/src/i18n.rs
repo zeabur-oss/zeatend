@@ -373,8 +373,6 @@ pub(crate) struct Screens {
     pub(crate) reading_host: &'static str,
     /// After the screens close while the install goes on.
     pub(crate) left: fn(&str) -> String,
-    /// `zeatend` without a terminal: what to run instead.
-    pub(crate) no_terminal: &'static str,
     /// `zeatend` without root.
     pub(crate) needs_root: &'static str,
     /// `zeatend` on a host without systemd.

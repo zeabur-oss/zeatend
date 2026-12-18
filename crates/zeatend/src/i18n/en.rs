@@ -19,7 +19,7 @@ pub(super) const MESSAGES: Messages = Messages {
     not_plan: |path, reason| {
         format!(
             "nothing was changed: {path} is not a plan that this zeatend printed ({reason}); \
-             run `zeatend plan --json` again and review the new plan"
+             run `zeatend plan --output json` again and review the new plan"
         )
     },
     stale,
@@ -158,8 +158,6 @@ const SCREENS: Screens = Screens {
 
     reading_host: "Reading the host",
     left: |unit| format!("The install goes on in {unit}. Run `sudo zeatend` to follow it again."),
-    no_terminal: "zeatend opens its screens in a terminal. Without one, write \
-                  /etc/zeatend/config.yaml and run:\n  sudo zeatend plan\n  sudo zeatend apply",
     needs_root: "run zeatend as root: sudo zeatend",
     needs_systemd: "this host does not run systemd, which the screens need. Write \
                     /etc/zeatend/config.yaml and run sudo zeatend apply --foreground",
@@ -294,7 +292,9 @@ fn stale(stale: &Stale) -> String {
         ),
         Stale::Record => "the install record changed after the plan was made".to_owned(),
     };
-    format!("nothing was changed: {why}. Run `zeatend plan --json` again and review the new plan.")
+    format!(
+        "nothing was changed: {why}. Run `zeatend plan --output json` again and review the new plan."
+    )
 }
 
 const fn status(status: Status) -> &'static str {

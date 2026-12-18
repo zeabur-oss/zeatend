@@ -1,6 +1,6 @@
 //! `apply` in a transient systemd unit, so the install goes on when the SSH session ends.
 //!
-//! The unit runs `zeatend apply --foreground --json`, and the journal keeps the progress it
+//! The unit runs `zeatend apply --foreground --output json`, and the journal keeps the progress it
 //! prints. When this session has a reviewed plan, the unit gets it as `--plan <file>` and applies
 //! that plan, not one it makes later. This process, and any later `apply`, follows the unit's
 //! journal and shows the same progress. Besides that file there is no state of our own: systemd
@@ -15,6 +15,7 @@ use zeatend_host::progress::Event;
 use zeatend_host::{files, random, systemd};
 use zeatend_plan::telemetry::{Switch, Via};
 
+use crate::failure::Failure;
 use crate::{InstallError, apply, output, telemetry};
 
 /// The start of the name of an install unit; the rest is its id and `.service`.
@@ -82,7 +83,7 @@ pub(crate) fn command<'a>(
 ) -> Vec<&'a str> {
     let mut command = vec![zeatend, "--config", config, "--via", via.as_str()];
     command.extend(no_telemetry.then_some("--no-telemetry"));
-    command.extend(["apply", "--foreground", "--json"]);
+    command.extend(["apply", "--foreground", "--output", "json"]);
     command.extend(plan.into_iter().flat_map(|plan| ["--plan", plan]));
     command
 }
@@ -158,7 +159,11 @@ async fn follow(unit: &str) -> Result<(), InstallError> {
         _ = tokio::signal::ctrl_c() => return Err(InstallError::Detached(unit.to_owned())),
     };
     match (last, followed) {
-        (Some(Event::Failed { error }), _) => Err(InstallError::UnitFailed(error)),
+        (Some(Event::Failed { error, kind, next }), _) => {
+            let mut failure = Failure::new(kind, error);
+            failure.next = next;
+            Err(InstallError::UnitFailed(failure))
+        }
         (Some(_), _) => Ok(()),
         (None, Followed::Stopped | Followed::Ended) => {
             Err(InstallError::UnitEnded(unit.to_owned()))
@@ -213,7 +218,9 @@ mod tests {
         assert_eq!(
             last,
             Some(Event::Failed {
-                error: "no".to_owned()
+                error: "no".to_owned(),
+                kind: zeatend_host::progress::Kind::Failed,
+                next: Vec::new()
             })
         );
     }

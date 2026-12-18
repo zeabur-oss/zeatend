@@ -15,7 +15,6 @@ mod shots;
 mod svg;
 mod text;
 
-use std::io::IsTerminal as _;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::process::ExitCode;
@@ -38,10 +37,6 @@ pub(crate) async fn run(config: &Path) -> ExitCode {
     let (lang, no_cjk) = i18n::from_process_env();
     let lang = if no_cjk.is_some() { Lang::En } else { lang };
     let words = lang.messages().screens;
-    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
-        output::err(words.no_terminal);
-        return ExitCode::from(2);
-    }
     let app = match prepare(config, lang, no_cjk, words).await {
         Ok(app) => app,
         Err(error) => {

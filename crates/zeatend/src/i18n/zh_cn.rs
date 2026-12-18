@@ -17,7 +17,7 @@ pub(super) const MESSAGES: Messages = Messages {
     not_plan: |path, reason| {
         format!(
             "未做任何更改：{path} 不是此版本 zeatend 生成的计划（{reason}）。请重新运行 \
-             `zeatend plan --json`，并检查新的计划"
+             `zeatend plan --output json`，并检查新的计划"
         )
     },
     stale,
@@ -137,8 +137,6 @@ const SCREENS: Screens = Screens {
 
     reading_host: "正在读取主机信息",
     left: |unit| format!("安装会在 {unit} 中继续。运行 `sudo zeatend` 即可再次查看进度。"),
-    no_terminal: "zeatend 需要在终端中打开界面。如果没有终端，请先编写 \
-                  /etc/zeatend/config.yaml，再运行：\n  sudo zeatend plan\n  sudo zeatend apply",
     needs_root: "请以 root 身份运行 zeatend：sudo zeatend",
     needs_systemd: "此主机未使用 systemd，无法打开界面。请先编写 /etc/zeatend/config.yaml，\
                     再运行 sudo zeatend apply --foreground",
@@ -255,7 +253,7 @@ fn stale(stale: &Stale) -> String {
         ),
         Stale::Record => "生成计划后，安装记录已发生变化".to_owned(),
     };
-    format!("未做任何更改：{why}。请重新运行 `zeatend plan --json`，检查新的计划后再应用。")
+    format!("未做任何更改：{why}。请重新运行 `zeatend plan --output json`，检查新的计划后再应用。")
 }
 
 const fn status(status: Status) -> &'static str {

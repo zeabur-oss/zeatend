@@ -3,11 +3,15 @@ title: 指令
 description: 各個 zeatend 指令的用途、旗標與結束碼。
 ---
 
-在要設定的伺服器上，以 root 身分執行 `zeatend`。每個指令都會讀取設定檔，預設為 `/etc/zeatend/config.yaml`，也可以用 `--config <file>`（`-c`）指定其他檔案。`--no-telemetry` 會在這次執行時關閉[體驗計畫](telemetry.mdx)。`zeatend --help` 和 `zeatend <command> --help` 也會說明相同的指令與旗標。
+在要設定的伺服器上，以 root 身分執行 `zeatend`。每個指令都會讀取設定檔，預設為 `/etc/zeatend/config.yaml`，也可以用 `--config <file>`（`-c`）指定其他檔案。`--output json`（預設為 `text`）會以一份 JSON 輸出 `plan` 和 `doctor` 的結果，以 JSON lines 輸出 `apply` 的進度，錯誤則以一個 JSON 物件輸出到 stderr。`--no-telemetry` 會在這次執行時關閉[體驗計畫](telemetry.mdx)。`zeatend --help` 和 `zeatend <command> --help` 也會說明相同的指令與旗標。
 
 ## zeatend
 
-沒有指定指令時，`sudo zeatend` 會開啟安裝畫面，顯示伺服器資訊與檢查結果，詢問發行版、API 伺服器的位址與 DNS 名稱，以及節點名稱，再顯示安裝計畫。選擇的設定會寫入設定檔，接著依照 `zeatend apply` 的方式安裝。畫面會依語系使用英文、繁體中文或簡體中文，按 F2 可以切換語言。如果終端機無法顯示中文，例如 Linux 主控台，就會使用英文。安裝畫面需要 root 權限與 systemd，而且只能設定第一台伺服器。
+沒有指定指令時，`sudo zeatend` 會開啟安裝畫面，顯示伺服器資訊與檢查結果，詢問發行版、API 伺服器的位址與 DNS 名稱，以及節點名稱，再顯示安裝計畫。選擇的設定會寫入設定檔，接著依照 `zeatend apply` 的方式安裝。畫面會依語系使用英文、繁體中文或簡體中文，按 F2 可以切換語言。如果終端機無法顯示中文，例如 Linux 主控台，就會使用英文。安裝畫面需要 root 權限與 systemd，而且只能設定第一台伺服器。標準輸入、標準錯誤與標準輸出不全是終端機時，不指定指令的 `zeatend` 不會開啟畫面，而是印出一行說明並指向 `zeatend guide`，結束碼為 4。
+
+## zeatend guide
+
+印出 zeatend 的使用步驟，給只有這個執行檔的 Agent 或指令碼使用。`zeatend guide` 列出主題與規則，`zeatend guide <topic>` 印出單一主題：`install`、`join`、`add-node`、`check`、`uninstall` 或 `output`。內容編進執行檔，所以一定與版本相符。主題不存在時結束碼為 2。
 
 ## zeatend plan
 
@@ -15,7 +19,7 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 | 旗標 | 說明 |
 | --- | --- |
-| `--json` | 以 JSON 輸出安裝計畫，不執行主機檢查。`apply --plan` 可以讀取這份輸出。大小以位元組、時間以毫秒表示，欄位名稱以 `Bytes` 或 `Ms` 結尾，例如 `memoryBytes` 和 `medianMs`。 |
+| `--output json` | 以 JSON 輸出安裝計畫，不執行主機檢查。`apply --plan` 可以讀取這份輸出。大小以位元組、時間以毫秒表示，欄位名稱以 `Bytes` 或 `Ms` 結尾，例如 `memoryBytes` 和 `medianMs`。 |
 
 如果節點要加入叢集，`plan` 也會測量到伺服器的往返時間，並檢查這台伺服器能連到對方的哪些連接埠。
 
@@ -25,9 +29,9 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 | 旗標 | 說明 |
 | --- | --- |
-| `--plan <file>` | 套用 `plan --json` 寫入檔案的安裝計畫。如果安裝計畫要寫入的檔案、已安裝的發行版本或安裝紀錄在產生計畫後有變動，就不會變更任何內容。舊版 Zeatend 產生的計畫檔會被拒絕，請重新執行 `zeatend plan --json`。 |
+| `--plan <file>` | 套用 `plan --output json` 寫入檔案的安裝計畫。如果安裝計畫要寫入的檔案、已安裝的發行版本或安裝紀錄在產生計畫後有變動，就不會變更任何內容。舊版 Zeatend 產生的計畫檔會被拒絕，請重新執行 `zeatend plan --output json`。 |
 | `--foreground` | 在目前的處理程序中安裝，不使用 systemd 單元。工作階段結束時，安裝也會停止。 |
-| `--json` | 以 JSON lines 輸出進度。 |
+| `--output json` | 以 JSON lines 輸出進度。 |
 
 主機有 systemd 時，安裝會在 `zeatend-install-<id>.service` 單元中執行，工作階段結束後仍會繼續。這個單元執行期間，`apply` 會顯示進度，不會啟動新的安裝。`journalctl -u 'zeatend-install-*'` 可以檢視完整輸出。
 
@@ -41,6 +45,8 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 | 1 | 有檢查出現警告。 |
 | 2 | 有檢查未通過。 |
 | 3 | 無法執行檢查，例如沒有 root 權限。 |
+
+加上 `--output json` 時，`doctor` 會輸出一份報告：`status`（`pass`、`warn` 或 `fail`）、`exitCode`，以及 `checks`。每項檢查都有 `name`、`status`、檢查結果的欄位和英文的 `message`。
 
 ## zeatend node add
 
@@ -63,4 +69,6 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 ## 結束碼
 
-`plan`、`apply`、`node add` 和 `uninstall` 成功時以 0 結束，出錯時以 1 結束。在追蹤安裝單元進度時，按 Ctrl-C 停止追蹤，`apply` 會以 130 結束，安裝仍會繼續。
+成功時，所有指令都以 0 結束。出錯時，指令執行失敗或參數無效以 2 結束，無法連到下載來源或 `doctor` 無法執行檢查以 3 結束，需要你做決定時以 4 結束，例如沒有 `--yes` 又沒有終端機的 `uninstall`。`doctor` 有警告時以 1 結束。在追蹤安裝單元進度時，按 Ctrl-C 停止追蹤，`apply` 會以 130 結束，安裝仍會繼續。
+
+加上 `--output json` 時，錯誤會以一個 JSON 物件輸出到 stderr：`kind`（`failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`）、`detail`，以及接下來要執行的指令 `next`。`next` 不含任何機密。
