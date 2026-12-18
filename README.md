@@ -14,6 +14,16 @@ Zeatend is made by the Zeabur project and is in early development.
 
 ## Install
 
+### Let an agent do it
+
+Add the Zeatend skill to your agent:
+
+```sh
+npx skills add zeabur-oss/zeatend
+```
+
+The skill has the agent run `zeatend guide` first. If you use Zeabur OSS, add `zeabur-oss/zeabur` instead; it covers Zeatend too.
+
 ### What you need
 
 - A Linux host that boots with systemd, on x86-64 (amd64) or ARM64 (arm64). K3s, RKE2 and KubeSolo

@@ -21,6 +21,15 @@ Agent 会显示安装计划和主机检查结果，征得你的同意后再安�
 
 Agent 无法操作安装界面，会按[用命令安装](install-with-commands.mdx)的步骤运行。
 
+把 Zeatend skill 添加到你的 Agent：
+
+```sh
+npx skills add zeabur-oss/zeatend
+```
+
+这个 skill 会让 Agent 先运行 `zeatend guide`。如果你使用 Zeabur 开源版，改添加 `zeabur-oss/zeabur` 即可，它也涵盖 Zeatend。
+
+
 ## 开始前
 
 - **一台用 systemd 启动的 Linux 服务器**，架构为 x86-64 或 ARM64，能通过 `sudo` 获取 root 权限。内存、磁盘和端口要求见[支持的服务器](../reference/hosts.mdx)。
