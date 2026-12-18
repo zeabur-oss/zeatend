@@ -95,12 +95,9 @@ enum Command {
     /// Check this host and the cluster on it. Exits 0 when all is well, 1 for a warning, 2 for
     /// something critical and 3 when the checks cannot run, as monitoring plugins do.
     Doctor,
-    /// Print the steps to use zeatend: `guide` lists the topics and the rules, `guide TOPIC` prints
-    /// one. Start here without a terminal.
-    Guide {
-        /// The topic: install, join, add-node, check, uninstall or output.
-        topic: Option<String>,
-    },
+    /// Print the steps and rules for an agent: `guide` lists the topics and the rules, `guide
+    /// TOPIC` prints one. Start here without a terminal.
+    Guide(guide::GuideArgs),
     /// Add nodes to this K3s or RKE2 cluster. Run it on a server.
     Node {
         #[command(subcommand)]
@@ -362,8 +359,8 @@ impl InstallError {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    if let Some(Command::Guide { topic }) = &cli.command {
-        return guide::run(topic.as_deref());
+    if let Some(Command::Guide(args)) = &cli.command {
+        return guide::run(args);
     }
     if cli.command.is_none() && !screens_have_a_terminal() {
         output::err(NO_TERMINAL);
@@ -483,7 +480,7 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
         | Command::Plan { .. }
         | Command::Uninstall { .. }
         | Command::Doctor
-        | Command::Guide { .. }
+        | Command::Guide(_)
         | Command::Node { .. } => None,
     };
     let reviewed = reviewed.as_ref();
@@ -515,10 +512,7 @@ async fn run(config: &Path, command: &Command) -> Result<(), InstallError> {
         }
         (Command::Apply { .. }, Document::Install(config)) => apply::run(&config, reviewed).await,
         (
-            Command::Uninstall { .. }
-            | Command::Doctor
-            | Command::Guide { .. }
-            | Command::Node { .. },
+            Command::Uninstall { .. } | Command::Doctor | Command::Guide(_) | Command::Node { .. },
             _,
         ) => Ok(()),
     }
@@ -634,17 +628,6 @@ mod tests {
         assert!(!has_terminal(false, true, true));
         assert!(!has_terminal(true, true, false));
         assert!(!has_terminal(false, false, false));
-    }
-
-    #[test]
-    fn guide_takes_an_optional_topic() {
-        let cli = Cli::try_parse_from(["zeatend", "guide"]).unwrap();
-        assert!(matches!(cli.command, Some(Command::Guide { topic: None })));
-        let cli = Cli::try_parse_from(["zeatend", "guide", "check"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Some(Command::Guide { topic: Some(topic) }) if topic == "check"
-        ));
     }
 
     #[test]

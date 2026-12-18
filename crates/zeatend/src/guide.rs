@@ -1,85 +1,77 @@
-//! `zeatend guide`: the steps to use zeatend, compiled into the binary so they match its version.
+//! `zeatend guide`: the steps and rules for an agent, compiled into the binary so they match its
+//! version.
 
 use std::process::ExitCode;
 
+use clap::ValueEnum;
+
 use crate::output;
 
-/// A topic: its name, one line on it and its Markdown.
-struct Topic {
-    name: &'static str,
-    summary: &'static str,
-    text: &'static str,
+/// Options of `zeatend guide`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct GuideArgs {
+    /// The topic to print. Without one, print the topics and the rules.
+    #[arg(value_enum)]
+    topic: Option<Topic>,
 }
 
-const TOPICS: [Topic; 6] = [
-    Topic {
-        name: "install",
-        summary: "get zeatend on a server, then plan, review and apply",
-        text: include_str!("guide/install.md"),
-    },
-    Topic {
-        name: "join",
-        summary: "join a server to a cluster with a configuration that has a join section",
-        text: include_str!("guide/join.md"),
-    },
-    Topic {
-        name: "add-node",
-        summary: "print the join commands on a cluster server, then run them on the new one",
-        text: include_str!("guide/add-node.md"),
-    },
-    Topic {
-        name: "check",
-        summary: "doctor and its exit codes",
-        text: include_str!("guide/check.md"),
-    },
-    Topic {
-        name: "uninstall",
-        summary: "remove the cluster from a server",
-        text: include_str!("guide/uninstall.md"),
-    },
-    Topic {
-        name: "output",
-        summary: "plan --json, apply --json lines and exit codes",
-        text: include_str!("guide/output.md"),
-    },
-];
+/// A topic of the guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Topic {
+    /// Get zeatend on a server, then plan, review and apply.
+    Install,
+    /// Join a server to a cluster with a configuration that has a join section.
+    Join,
+    /// Print the join commands on a cluster server, then run them on the new one.
+    AddNode,
+    /// Doctor and its exit codes.
+    Check,
+    /// Remove the cluster from a server.
+    Uninstall,
+    /// What the commands print, and their exit codes.
+    Output,
+}
 
-/// Prints the topic list, or the steps of `topic`. An unknown topic exits 2.
-pub(crate) fn run(topic: Option<&str>) -> ExitCode {
-    let Some(name) = topic else {
-        output::stdout(&index());
-        return ExitCode::SUCCESS;
-    };
-    if let Some(topic) = TOPICS.iter().find(|topic| topic.name == name) {
-        output::stdout(topic.text.trim_end());
-        return ExitCode::SUCCESS;
+impl Topic {
+    /// The topic's Markdown.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::Install => include_str!("guide/install.md"),
+            Self::Join => include_str!("guide/join.md"),
+            Self::AddNode => include_str!("guide/add-node.md"),
+            Self::Check => include_str!("guide/check.md"),
+            Self::Uninstall => include_str!("guide/uninstall.md"),
+            Self::Output => include_str!("guide/output.md"),
+        }
     }
-    output::err(&format!("error: no guide topic `{name}`\n\n{}", topics()));
-    ExitCode::from(2)
 }
 
-/// The topics, one line each.
-fn topics() -> String {
-    let lines = TOPICS
-        .iter()
-        .map(|topic| format!("  {:<10} {}", topic.name, topic.summary))
-        .collect::<Vec<_>>();
-    format!("Topics, for `zeatend guide TOPIC`:\n{}", lines.join("\n"))
+/// The rules for every task, printed by `zeatend guide`.
+pub(crate) const RULES: &str = include_str!("guide/rules.md");
+
+pub(crate) fn run(args: &GuideArgs) -> ExitCode {
+    match args.topic {
+        Some(topic) => output::stdout(topic.text().trim_end()),
+        None => output::stdout(index().trim_end()),
+    }
+    ExitCode::SUCCESS
 }
 
-/// What `zeatend guide` prints alone.
+/// The version, the topics with one line each, and the rules.
 fn index() -> String {
+    let topics: Vec<String> = Topic::value_variants()
+        .iter()
+        .filter_map(ValueEnum::to_possible_value)
+        .map(|value| {
+            let help = value.get_help().map_or_default(ToString::to_string);
+            format!("  {:<11} {help}", value.get_name())
+        })
+        .collect();
     format!(
-        "zeatend {version} installs K3s, RKE2 or KubeSolo on this Linux host from one \
-         configuration file, and joins hosts to the cluster.\n\n\
-         {topics}\n\n\
-         Rules:\n\
-         - Run zeatend on the host itself, as root, over SSH.\n\
-         - Show the person the plan and wait for a yes before `zeatend apply`.\n\
-         - A join token is a secret. Never print it into chat.\n\
-         - Without a terminal, `zeatend` alone exits 4. Use a command.",
-        version = env!("CARGO_PKG_VERSION"),
-        topics = topics(),
+        "zeatend {}: install K3s, RKE2 or KubeSolo on this Linux host from one configuration \
+         file, and join hosts to the cluster.\n\nTopics (zeatend guide <topic>):\n{}\n\n{RULES}",
+        env!("CARGO_PKG_VERSION"),
+        topics.join("\n"),
     )
 }
 
@@ -91,61 +83,95 @@ mod tests {
     use super::*;
     use crate::Cli;
 
-    /// The `zeatend` command lines in the fenced blocks of `text`, without `sudo` and a redirect.
+    /// The `zeatend` command lines in the fenced blocks of `text`, split into words: `\`
+    /// continuations joined, a leading `sudo` and a trailing pipe or redirect left out.
     fn commands(text: &str) -> Vec<Vec<String>> {
+        let mut found = Vec::new();
         let mut fenced = false;
-        let mut lines = Vec::new();
-        for line in text.lines() {
+        let mut pending = String::new();
+        for line in text.lines().map(str::trim) {
             if line.starts_with("```") {
                 fenced = !fenced;
                 continue;
             }
-            let line = line.trim();
-            let line = line.strip_prefix("sudo ").unwrap_or(line);
-            if !fenced || !line.starts_with("zeatend ") {
+            if !fenced {
                 continue;
             }
-            let line = line.split_once(" > ").map_or(line, |(command, _)| command);
-            lines.push(line.split_whitespace().map(str::to_owned).collect());
-        }
-        lines
-    }
-
-    #[test]
-    fn every_command_in_every_topic_parses() {
-        let mut seen = 0;
-        for topic in &TOPICS {
-            for args in commands(topic.text) {
-                seen += 1;
-                match Cli::try_parse_from(&args) {
-                    Ok(_) => {}
-                    Err(error) if error.kind() == ErrorKind::DisplayVersion => {}
-                    Err(error) => panic!("{}: {args:?}: {error}", topic.name),
-                }
+            if let Some(head) = line.strip_suffix('\\') {
+                pending.push_str(head);
+                continue;
+            }
+            pending.push_str(line);
+            let full = std::mem::take(&mut pending);
+            let full = full.strip_prefix("sudo ").unwrap_or(&full);
+            if full.starts_with("zeatend ") {
+                let command = full.split(" | ").next().unwrap_or_default();
+                let command = command.split(" > ").next().unwrap_or_default();
+                found.push(words(command));
             }
         }
-        assert!(seen > 0);
+        found
     }
 
-    #[test]
-    fn a_line_with_sudo_and_a_redirect_is_a_command() {
-        let text = "```sh\nsudo zeatend plan --json > plan.json\n```\nzeatend nonsense\n";
-        assert_eq!(commands(text), [["zeatend", "plan", "--json"]]);
-    }
-
-    #[test]
-    fn topics_have_unique_names_and_the_index_lists_them() {
-        let index = index();
-        for (at, topic) in TOPICS.iter().enumerate() {
-            assert!(
-                index.contains(&format!("  {:<10} ", topic.name)),
-                "{}",
-                topic.name
-            );
-            assert!(TOPICS[..at].iter().all(|other| other.name != topic.name));
+    /// Splits on spaces, keeping double-quoted words whole.
+    fn words(command: &str) -> Vec<String> {
+        let mut words = Vec::new();
+        let mut word = String::new();
+        let mut quoted = false;
+        for ch in command.chars() {
+            match ch {
+                '"' => quoted = !quoted,
+                ' ' if !quoted => words.push(std::mem::take(&mut word)),
+                _ => word.push(ch),
+            }
         }
-        assert!(index.contains(env!("CARGO_PKG_VERSION")));
-        assert!(index.contains("wait for a yes"));
-        assert!(index.contains("secret"));
+        words.push(word);
+        words.retain(|word| !word.is_empty());
+        words
+    }
+
+    /// Every `zeatend` line in the guide parses, so the guide keeps up with the commands.
+    #[test]
+    fn every_command_in_the_guide_parses() {
+        let texts = Topic::value_variants()
+            .iter()
+            .map(|topic| topic.text())
+            .chain([RULES]);
+        let found: Vec<_> = texts.flat_map(commands).collect();
+        assert!(!found.is_empty(), "the guide shows zeatend commands");
+        for args in found {
+            if let Err(error) = Cli::try_parse_from(&args) {
+                assert_eq!(error.kind(), ErrorKind::DisplayVersion, "{args:?}: {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn continuations_sudo_pipes_and_redirects_are_one_command() {
+        let text = "```sh\nsudo zeatend plan \\\n  --config \"my one.yaml\" --json | jq . > plan.json\n```\n";
+        assert_eq!(
+            commands(text),
+            [["zeatend", "plan", "--config", "my one.yaml", "--json"]]
+        );
+    }
+
+    /// An unknown topic is an invalid command line, which exits 2 and lists the topics.
+    #[test]
+    fn an_unknown_topic_lists_the_topics() {
+        let error =
+            Cli::try_parse_from(["zeatend", "guide", "nope"]).expect_err("nope is not a topic");
+        assert_eq!(error.kind(), ErrorKind::InvalidValue);
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("add-node"), "{error}");
+    }
+
+    #[test]
+    fn the_index_lists_every_topic_and_the_rules() {
+        let index = index();
+        for topic in Topic::value_variants() {
+            let name = topic.to_possible_value().expect("every topic has a name");
+            assert!(index.contains(name.get_name()), "{index}");
+        }
+        assert!(index.contains(RULES));
     }
 }
