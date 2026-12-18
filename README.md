@@ -155,10 +155,10 @@ the fields when the API server starts or reads the file again. On K3s and RKE2, 
 without an `anonymous` section gets `anonymous: {enabled: false}`, so anonymous requests stay
 off. A changed configuration takes effect on the next `apply`.
 
-- `zeatend plan` shows what `apply` would install and runs the host checks; `--json` prints the
-  plan as JSON.
+- `zeatend plan` shows what `apply` would install and runs the host checks; `--output json` prints
+  the plan as JSON.
 - `zeatend apply` installs, or brings an install in line with the configuration. It is safe to
-  run again. `apply --plan <file>` applies the plan that `plan --json` wrote to the file, and
+  run again. `apply --plan <file>` applies the plan that `plan --output json` wrote to the file, and
   changes nothing when a file it writes, the installed release or the install record changed
   since.
 - `zeatend uninstall` removes K3s, RKE2 or KubeSolo and the files zeatend wrote. It shows what it
@@ -169,7 +169,7 @@ On a host with systemd, `apply` runs the install in the transient unit
 `zeatend-install-<id>.service` and shows its progress. When the SSH session ends, the install goes
 on. Run `sudo zeatend apply` again to follow it: while an install unit runs, `apply` shows that
 unit's progress from the journal and starts nothing new. `journalctl -u 'zeatend-install-*'` has the
-full output. `apply --foreground` runs the install in the same process instead, and `apply --json`
+full output. `apply --foreground` runs the install in the same process instead, and `apply --output json`
 prints the progress as JSON lines.
 
 A configuration with a `join` section joins this host to an existing K3s or RKE2 cluster:

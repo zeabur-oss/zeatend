@@ -17,7 +17,7 @@ pub(super) const MESSAGES: Messages = Messages {
     not_plan: |path, reason| {
         format!(
             "未變更任何內容：{path} 不是此版本 zeatend 產生的計畫（{reason}）。請重新執行 \
-             `zeatend plan --json`，並檢查新的計畫"
+             `zeatend plan --output json`，並檢查新的計畫"
         )
     },
     stale,
@@ -252,7 +252,9 @@ fn stale(stale: &Stale) -> String {
         ),
         Stale::Record => "產生計畫後，安裝紀錄已有變更".to_owned(),
     };
-    format!("未變更任何內容：{why}。請重新執行 `zeatend plan --json`，檢查新的計畫後再套用。")
+    format!(
+        "未變更任何內容：{why}。請重新執行 `zeatend plan --output json`，檢查新的計畫後再套用。"
+    )
 }
 
 const fn status(status: Status) -> &'static str {

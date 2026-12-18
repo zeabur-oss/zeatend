@@ -52,7 +52,7 @@ Use `kubesolo` in place of `rke2` for KubeSolo.
 
 ```sh
 sudo zeatend plan
-sudo zeatend plan --json > plan.json
+sudo zeatend plan --output json > plan.json
 ```
 
 A `FAIL` line stops the install: fix what it names and plan again. A `warn` line does not stop

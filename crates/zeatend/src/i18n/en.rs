@@ -19,7 +19,7 @@ pub(super) const MESSAGES: Messages = Messages {
     not_plan: |path, reason| {
         format!(
             "nothing was changed: {path} is not a plan that this zeatend printed ({reason}); \
-             run `zeatend plan --json` again and review the new plan"
+             run `zeatend plan --output json` again and review the new plan"
         )
     },
     stale,
@@ -292,7 +292,9 @@ fn stale(stale: &Stale) -> String {
         ),
         Stale::Record => "the install record changed after the plan was made".to_owned(),
     };
-    format!("nothing was changed: {why}. Run `zeatend plan --json` again and review the new plan.")
+    format!(
+        "nothing was changed: {why}. Run `zeatend plan --output json` again and review the new plan."
+    )
 }
 
 const fn status(status: Status) -> &'static str {

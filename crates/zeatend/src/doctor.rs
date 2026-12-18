@@ -16,8 +16,8 @@ use std::time::Duration;
 use k8s_openapi::List;
 use k8s_openapi::api::core::v1;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use zeatend_host::kubectl::Kubectl;
 use zeatend_host::{HostError, download, facts, longhorn, preflight, systemd};
 use zeatend_plan::cluster::{Distribution, Rancher};
@@ -30,18 +30,64 @@ use zeatend_plan::registry::{self, Proxy, RegistryHost};
 use zeatend_plan::tuning::{GoMemory, MemoryPreset, OS_IDLE_BYTES};
 use zeatend_plan::uninstall::{self, Node};
 
-use crate::{InstallError, i18n, join, load, output};
-
-/// The exit code when the checks cannot run.
-const UNKNOWN: u8 = 3;
+use crate::failure::{Failure, Kind};
+use crate::{InstallError, OutputFormat, i18n, join, load, output};
 
 /// How long the API server has to answer `/readyz`.
 const API_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) async fn run(config: &Path) -> ExitCode {
+/// What `doctor --output json` prints.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Report<'a> {
+    /// The worst status of the checks.
+    status: Status,
+    /// The exit code of `doctor`.
+    exit_code: u8,
+    /// Each check, with its text in English.
+    checks: Vec<ReportCheck<'a>>,
+}
+
+/// A check with the line of text that says what to do.
+#[derive(Debug, Serialize)]
+struct ReportCheck<'a> {
+    #[serde(flatten)]
+    check: &'a Check,
+    message: String,
+}
+
+impl<'a> Report<'a> {
+    fn new(checks: &'a [Check]) -> Self {
+        Self {
+            status: worst(checks),
+            exit_code: exit_code(checks),
+            checks: checks
+                .iter()
+                .map(|check| ReportCheck {
+                    check,
+                    message: (i18n::ENGLISH.finding)(&check.finding),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Reports that the checks cannot run, in `format`.
+fn cannot_check(format: OutputFormat, detail: &str) -> ExitCode {
+    match format {
+        OutputFormat::Text => {
+            output::line(detail);
+            ExitCode::from(Kind::CannotCheck.exit_code())
+        }
+        OutputFormat::Json => Failure::new(Kind::CannotCheck, detail)
+            .then("zeatend guide check")
+            .report(format),
+    }
+}
+
+pub(crate) async fn run(config: &Path, format: OutputFormat) -> ExitCode {
     if !preflight::is_root() {
-        output::line(i18n::messages().doctor_needs_root);
-        return ExitCode::from(UNKNOWN);
+        return cannot_check(format, i18n::messages().doctor_needs_root);
     }
     let (require_encrypted_disk, storage, interface, network) =
         match load::document_or_defaults(config) {
@@ -70,8 +116,10 @@ pub(crate) async fn run(config: &Path) -> ExitCode {
                 },
             ),
             Err(error) => {
-                output::line(&format!("{config}: {error}", config = config.display()));
-                return ExitCode::from(UNKNOWN);
+                return cannot_check(
+                    format,
+                    &format!("{config}: {error}", config = config.display()),
+                );
             }
         };
     let root = Path::new("/");
@@ -103,9 +151,17 @@ pub(crate) async fn run(config: &Path) -> ExitCode {
             .into_iter()
             .map(Check::from),
     );
-    let messages = i18n::messages();
-    for check in &checks {
-        output::line(&messages.check_line(&check.finding));
+    match format {
+        OutputFormat::Text => {
+            let messages = i18n::messages();
+            for check in &checks {
+                output::line(&messages.check_line(&check.finding));
+            }
+        }
+        OutputFormat::Json => match crate::print_json(&Report::new(&checks)) {
+            Ok(()) => {}
+            Err(error) => return Failure::from(&error).report(format),
+        },
     }
     ExitCode::from(exit_code(&checks))
 }
@@ -192,17 +248,27 @@ fn reason(error: &HostError) -> String {
     }
 }
 
-/// The exit code of the worst check.
-fn exit_code(checks: &[Check]) -> u8 {
+/// The worst status of the checks.
+fn worst(checks: &[Check]) -> Status {
+    let rank = |status| match status {
+        Status::Pass => 0,
+        Status::Warn => 1,
+        Status::Fail => 2,
+    };
     checks
         .iter()
-        .map(|c| match c.status {
-            Status::Pass => 0,
-            Status::Warn => 1,
-            Status::Fail => 2,
-        })
-        .max()
-        .unwrap_or(0)
+        .map(|c| c.status)
+        .max_by_key(|&status| rank(status))
+        .unwrap_or(Status::Pass)
+}
+
+/// The exit code of the worst check.
+fn exit_code(checks: &[Check]) -> u8 {
+    match worst(checks) {
+        Status::Pass => 0,
+        Status::Warn => 1,
+        Status::Fail => 2,
+    }
 }
 
 /// The checks of the cluster from this node. They stop at the first that leaves nothing more to
@@ -493,6 +559,26 @@ mod tests {
         assert_eq!(exit_code(&checks(vec![Finding::ApiReady, warn.clone()])), 1);
         let fail = Finding::ServiceStopped { unit: "k3s" };
         assert_eq!(exit_code(&checks(vec![fail, warn, Finding::ApiReady])), 2);
+    }
+
+    #[test]
+    fn the_json_report_has_the_status_the_exit_code_and_each_check_with_its_text() {
+        let checks = [
+            Check::from(Finding::ApiReady),
+            Check::from(Finding::ServiceStopped { unit: "k3s" }),
+        ];
+        let report = serde_json::to_value(Report::new(&checks)).unwrap();
+        assert_eq!(report["status"], "fail");
+        assert_eq!(report["exitCode"], 2);
+        let first = &report["checks"][0];
+        assert_eq!(first["name"], "api");
+        assert_eq!(first["status"], "pass");
+        assert!(first["message"].as_str().is_some_and(|m| !m.is_empty()));
+        assert_eq!(report["checks"][1]["status"], "fail");
+        assert_eq!(
+            serde_json::to_value(Report::new(&[])).unwrap()["status"],
+            "pass"
+        );
     }
 
     fn node(name: &str, ready: &str, capacity: &str, allocatable: &str) -> v1::Node {

@@ -1,6 +1,6 @@
 //! `apply` in a transient systemd unit, so the install goes on when the SSH session ends.
 //!
-//! The unit runs `zeatend apply --foreground --json`, and the journal keeps the progress it
+//! The unit runs `zeatend apply --foreground --output json`, and the journal keeps the progress it
 //! prints. When this session has a reviewed plan, the unit gets it as `--plan <file>` and applies
 //! that plan, not one it makes later. This process, and any later `apply`, follows the unit's
 //! journal and shows the same progress. Besides that file there is no state of our own: systemd
@@ -82,7 +82,7 @@ pub(crate) fn command<'a>(
 ) -> Vec<&'a str> {
     let mut command = vec![zeatend, "--config", config, "--via", via.as_str()];
     command.extend(no_telemetry.then_some("--no-telemetry"));
-    command.extend(["apply", "--foreground", "--json"]);
+    command.extend(["apply", "--foreground", "--output", "json"]);
     command.extend(plan.into_iter().flat_map(|plan| ["--plan", plan]));
     command
 }

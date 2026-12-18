@@ -22,7 +22,7 @@ sudo zeatend apply
 ```
 
 `apply` installs the distribution, joins the cluster and waits until the node is `Ready`. To
-apply the exact plan the person saw, save it with `zeatend plan --json > plan.json` and run
+apply the exact plan the person saw, save it with `zeatend plan --output json > plan.json` and run
 `zeatend apply --plan plan.json`.
 
 Keep `/etc/zeatend/config.yaml`: `apply` reads it again on an upgrade.
