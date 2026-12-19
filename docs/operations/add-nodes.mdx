@@ -1,9 +1,9 @@
 ---
 title: Add nodes
-description: Run zeatend node add on a server, run the commands it prints on the new server, and revoke the join token when the node is Ready.
+description: Pipe the configuration from zeatend node add to the new server, run plan and apply there, and revoke the join token when the node is Ready.
 ---
 
-`zeatend node add` runs on a server of the cluster and prints what a new server needs to join: a configuration file with a join token, and the commands to run there. The new server's own `zeatend plan` checks the ports and the round-trip time to the cluster before it joins.
+`zeatend node add` runs on a server of the cluster and prints what a new server needs to join: a configuration file with a join token on stdout, and the steps around it on stderr. The new server's own `zeatend plan` checks the ports and the round-trip time to the cluster before it joins.
 
 | Distribution | What you can add |
 | --- | --- |
@@ -36,35 +36,21 @@ Add my new server to my Zeatend cluster by following https://oss.zeabur.com/docs
 <Steps>
 <Step>
 
-### Print the join commands
+### Send the join configuration to the new server
 
-On a server of the cluster, run:
+From a computer that reaches both servers over SSH, run:
 
 ```sh
-sudo zeatend node add
+ssh <server> sudo zeatend node add | ssh <new-server> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
 ```
+
+`node add` runs on a server of the cluster. It writes the join configuration, which holds the join token, to stdout, and the pipe writes it to `/etc/zeatend/config.yaml` on the new server with mode 0600. The token never shows on your screen. Without such a computer, run `sudo zeatend node add > join.yaml` on the server and copy the file to the new server with `scp`, then delete it.
 
 Add `--role server` to add a server instead of a worker. The new server reaches this one at this node's `InternalIP`; to use another address, add `--address <address>`.
 
-It prints the commands for the new server:
+On stderr, `node add` prints the steps around the configuration, without the token:
 
 ```text
-On the new VM, as root, with this zeatend copied to /usr/local/bin:
-
-install -d -m 0700 /etc/zeatend
-(umask 077; cat > /etc/zeatend/config.yaml) <<'EOF'
-distribution: k3s
-storage:
-  longhorn: true
-join:
-  server: https://10.0.1.10:6443
-  role: worker
-  token: K10…::abcdef.0123456789abcdef
-  nodeNames: [vps-1]
-EOF
-zeatend plan    # what it installs, the distance to this server, the ports and warnings
-zeatend apply   # installs K3s and waits until the node is Ready
-
 The token joins workers for 1h. Revoke it once the node is Ready; the node keeps working without it.
 
 With a second node, the Zeabur catalog recommends Longhorn, which needs every node prepared. Here, add these lines to /etc/zeatend/config.yaml and run zeatend apply:
@@ -78,9 +64,9 @@ When the node is Ready, here:
 
 A worker's token joins workers for one hour. Change that with `--ttl`, such as `--ttl 30m`, up to `24h`. Each run of `node add` makes a new token.
 
-The configuration turns on `storage.longhorn`, because the new node makes the cluster multi-node and the Zeabur catalog then recommends [Longhorn](../reference/configuration.mdx#longhorn). When this server's configuration doesn't turn it on, the output also tells you to turn it on here and run `zeatend apply`, so this server is prepared too.
+The configuration turns on `storage.longhorn`, because the new node makes the cluster multi-node and the Zeabur catalog then recommends [Longhorn](../reference/configuration.mdx#longhorn). When this server's configuration doesn't turn it on, `node add` also tells you to turn it on here and run `zeatend apply`, so this server is prepared too.
 
-A server gets the cluster's server token instead, which doesn't expire and joins servers and workers. Its configuration also copies this server's `disable` list and `apiServer` settings, because every server runs an API server and deploys the packaged components. Keep the output out of chats and tickets.
+A server gets the cluster's server token instead, which doesn't expire and joins servers and workers. Its configuration also copies this server's `disable` list and `apiServer` settings, because every server runs an API server and deploys the packaged components. Keep the configuration out of chats and tickets.
 
 </Step>
 <Step>
@@ -98,9 +84,9 @@ On the new server, run the download commands of [Download Zeatend](../get-starte
 </Step>
 <Step>
 
-### Run the commands on the new server
+### Join from the new server
 
-Open a root shell on the new server with `sudo -i`, and paste the commands that `node add` printed, from `install -d` to `zeatend apply`.
+Open a root shell on the new server with `sudo -i`, and run `zeatend plan`, then `zeatend apply`. Both read `/etc/zeatend/config.yaml`.
 
 `zeatend plan` shows the release, the files it writes, the round-trip time to the server and which of the server's ports it can reach:
 

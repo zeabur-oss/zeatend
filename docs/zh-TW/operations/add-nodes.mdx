@@ -1,9 +1,9 @@
 ---
 title: 新增節點
-description: 在伺服器執行 zeatend node add，再到新伺服器執行輸出的指令，等節點進入 Ready 狀態後撤銷加入權杖。
+description: 用管線把 zeatend node add 的設定送到新伺服器，在那裡執行 plan 和 apply，等節點進入 Ready 狀態後撤銷加入權杖。
 ---
 
-`zeatend node add` 在叢集的伺服器上執行，會輸出新伺服器加入叢集所需的設定檔與指令，設定檔內含加入權杖。加入之前，新伺服器上的 `zeatend plan` 會檢查連接埠，以及到叢集的網路延遲。
+`zeatend node add` 在叢集的伺服器上執行，會把新伺服器加入叢集所需的設定檔印到 stdout，設定檔內含加入權杖；其餘步驟印到 stderr。加入之前，新伺服器上的 `zeatend plan` 會檢查連接埠，以及到叢集的網路延遲。
 
 | 發行版 | 可新增的節點 |
 | --- | --- |
@@ -36,35 +36,21 @@ description: 在伺服器執行 zeatend node add，再到新伺服器執行輸�
 <Steps>
 <Step>
 
-### 輸出加入指令
+### 把加入設定送到新伺服器
 
-在叢集的伺服器上執行：
+在一台能用 SSH 連到兩台伺服器的電腦上執行：
 
 ```sh
-sudo zeatend node add
+ssh <server> sudo zeatend node add | ssh <new-server> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
 ```
+
+`node add` 在叢集的伺服器上執行，把含有加入權杖的設定印到 stdout，再由管線寫進新伺服器的 `/etc/zeatend/config.yaml`，權限為 0600。權杖不會出現在你的畫面上。如果沒有這樣的電腦，就在伺服器上執行 `sudo zeatend node add > join.yaml`，用 `scp` 把檔案複製到新伺服器，再刪掉它。
 
 要新增伺服器而非工作節點，請加上 `--role server`。新伺服器會連到這個節點的 `InternalIP`；要使用其他位址，請加上 `--address <address>`。
 
-輸出的內容如下，請在新伺服器執行其中的指令：
+`node add` 會在 stderr 印出設定以外的步驟，不含權杖：
 
 ```text
-On the new VM, as root, with this zeatend copied to /usr/local/bin:
-
-install -d -m 0700 /etc/zeatend
-(umask 077; cat > /etc/zeatend/config.yaml) <<'EOF'
-distribution: k3s
-storage:
-  longhorn: true
-join:
-  server: https://10.0.1.10:6443
-  role: worker
-  token: K10…::abcdef.0123456789abcdef
-  nodeNames: [vps-1]
-EOF
-zeatend plan    # what it installs, the distance to this server, the ports and warnings
-zeatend apply   # installs K3s and waits until the node is Ready
-
 The token joins workers for 1h. Revoke it once the node is Ready; the node keeps working without it.
 
 With a second node, the Zeabur catalog recommends Longhorn, which needs every node prepared. Here, add these lines to /etc/zeatend/config.yaml and run zeatend apply:
@@ -78,9 +64,9 @@ When the node is Ready, here:
 
 工作節點的權杖可在一小時內用來加入工作節點。用 `--ttl` 可調整期限，例如 `--ttl 30m`，最長 `24h`。每次執行 `node add` 都會建立新的權杖。
 
-設定檔會開啟 `storage.longhorn`：加入新節點後叢集就有多個節點，Zeabur 型錄這時會推薦 [Longhorn](../reference/configuration.mdx#longhorn)。如果這台伺服器的設定檔沒有開啟它，輸出也會請你在這台開啟並執行 `zeatend apply`，讓這台也準備好。
+設定檔會開啟 `storage.longhorn`：加入新節點後叢集就有多個節點，Zeabur 型錄這時會推薦 [Longhorn](../reference/configuration.mdx#longhorn)。如果這台伺服器的設定檔沒有開啟它，`node add` 也會請你在這台開啟並執行 `zeatend apply`，讓這台也準備好。
 
-新增伺服器時拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把輸出貼到聊天室或工單。
+新增伺服器時拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把設定檔貼到聊天室或工單。
 
 </Step>
 <Step>
@@ -98,9 +84,9 @@ zeatend --version
 </Step>
 <Step>
 
-### 在新伺服器執行指令
+### 在新伺服器加入叢集
 
-在新伺服器用 `sudo -i` 開啟 root shell，再貼上 `node add` 輸出的指令，從 `install -d` 到 `zeatend apply`。
+在新伺服器用 `sudo -i` 開啟 root shell，先執行 `zeatend plan`，再執行 `zeatend apply`。兩者都會讀取 `/etc/zeatend/config.yaml`。
 
 `zeatend plan` 會顯示要安裝的版本、寫入的檔案、到伺服器的往返時間，以及能連上伺服器的哪些連接埠：
 

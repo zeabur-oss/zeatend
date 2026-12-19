@@ -166,7 +166,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         }
         Role::Worker => (Vec::new(), ApiServer::default()),
     };
-    let text = instructions(&Instructions {
+    let instructions_for = Instructions {
         distribution,
         server: &ports::api_server_url(&address, distribution.join_port()),
         role: options.role,
@@ -180,8 +180,11 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         api_server: &api_server,
         unprepared: options.unprepared.as_ref(),
         ttl: options.ttl,
-    })?;
-    output::line(text.trim_end());
+    };
+    // The configuration holds the token, so it alone goes to stdout: a pipe carries it to the new
+    // server and nothing prints it.
+    output::err(instructions(&instructions_for).trim_end());
+    output::stdout(&config(&instructions_for)?);
     Ok(())
 }
 
@@ -250,12 +253,8 @@ fn push(text: &mut String, line: &str) {
     text.push('\n');
 }
 
-/// The text `node add` prints.
-///
-/// # Errors
-///
-/// When the `apiServer` section cannot be serialised.
-fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
+/// What `node add` prints on stderr: the steps around the configuration, without the token.
+fn instructions(i: &Instructions<'_>) -> String {
     let mut text = String::new();
     push(
         &mut text,
@@ -276,10 +275,28 @@ fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
     push(&mut text, "");
     push(
         &mut text,
-        "On the new VM, as root, with this zeatend copied to /usr/local/bin:",
+        "The join configuration is on stdout. It holds the token: send it to the new VM through a \
+         pipe, never through a chat or a ticket. With zeatend in /usr/local/bin on the new VM:",
     );
     push(&mut text, "");
-    text.push_str(&commands(i)?);
+    push(
+        &mut text,
+        "  ssh <this server> sudo zeatend node add | ssh <new VM> \
+         'sudo sh -c \"umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml\"'",
+    );
+    push(&mut text, "");
+    push(&mut text, "Then on the new VM, as root:");
+    push(
+        &mut text,
+        "  zeatend plan    # what it installs, the distance to this server, the ports and warnings",
+    );
+    push(
+        &mut text,
+        &format!(
+            "  zeatend apply   # installs {} and waits until the node is Ready",
+            i.distribution.distribution().title()
+        ),
+    );
     push(&mut text, "");
     match i.token {
         Token::Bootstrap(_) => push(
@@ -351,7 +368,7 @@ fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
             ),
         );
     }
-    Ok(text)
+    text
 }
 
 /// `30m`, `1h` or `1h30m`.
@@ -364,8 +381,12 @@ fn duration(ttl: Duration) -> String {
     }
 }
 
-/// The shell commands that write the join configuration and run zeatend.
-fn commands(i: &Instructions<'_>) -> Result<String, PlanError> {
+/// The join configuration the new node reads from `/etc/zeatend/config.yaml`, token included.
+///
+/// # Errors
+///
+/// When the `apiServer` section cannot be serialised.
+fn config(i: &Instructions<'_>) -> Result<String, PlanError> {
     let distribution = i.distribution.distribution();
     let mut lines = vec![format!("distribution: {}", distribution.id())];
     if let Some(version) = i.version.filter(|v| *v != distribution.pinned_version()) {
@@ -387,16 +408,7 @@ fn commands(i: &Instructions<'_>) -> Result<String, PlanError> {
         lines.push(format!("  nodeNames: [{}]", i.node_names.join(", ")));
     }
     lines.extend(i.api_server.yaml_lines()?);
-    let yaml = lines.join("\n");
-    Ok(format!(
-        "install -d -m 0700 /etc/zeatend\n\
-         (umask 077; cat > /etc/zeatend/config.yaml) <<'EOF'\n\
-         {yaml}\n\
-         EOF\n\
-         zeatend plan    # what it installs, the distance to this server, the ports and warnings\n\
-         zeatend apply   # installs {} and waits until the node is Ready\n",
-        i.distribution.distribution().title()
-    ))
+    Ok(lines.join("\n"))
 }
 
 #[cfg(test)]
@@ -419,14 +431,10 @@ mod tests {
         Token::Bootstrap(format!("K10{HASH}::abcdef.0123456789abcdef"))
     }
 
-    /// The configuration between the heredoc markers.
-    fn pasted(text: &str) -> JoinConfig {
-        let yaml = text
-            .split_once("<<'EOF'\n")
-            .and_then(|(_, rest)| rest.split_once("EOF\n"))
-            .map(|(yaml, _)| yaml)
-            .unwrap();
-        match Document::parse(yaml).unwrap() {
+    /// The configuration `node add` prints on stdout, as the new node reads it.
+    fn pasted(i: &Instructions<'_>) -> JoinConfig {
+        let yaml = config(i).unwrap();
+        match Document::parse(&yaml).unwrap() {
             Document::Join(config) => config,
             Document::Install(_) => panic!("not a join: {yaml}"),
         }
@@ -434,7 +442,7 @@ mod tests {
 
     #[test]
     fn what_node_add_prints_for_a_worker() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
@@ -445,14 +453,47 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
+        };
+        let text = instructions(&i);
         assert_eq!(text, include_str!("../fixtures/node-add-worker.txt"));
+        assert_eq!(
+            config(&i).unwrap() + "\n",
+            include_str!("../fixtures/node-add-worker.yaml")
+        );
+    }
+
+    /// The token goes only to stdout, which a pipe carries to the new node; stderr, which an
+    /// agent's transcript shows, names the bootstrap token by its id alone.
+    #[test]
+    fn the_instructions_never_hold_the_token() {
+        for (role, token) in [
+            (Role::Worker, worker_token()),
+            (
+                Role::Server,
+                Token::Server(format!("K10{HASH}::server:0123456789abcdef")),
+            ),
+        ] {
+            let i = Instructions {
+                distribution: Rancher::K3s,
+                server: "https://10.0.1.10:6443",
+                role,
+                token: &token,
+                version: None,
+                node_names: &["vps-1"],
+                disable: &[],
+                api_server: &ApiServer::default(),
+                unprepared: None,
+                ttl: Duration::from_hours(1),
+            };
+            let text = instructions(&i);
+            assert!(!text.contains("0123456789abcdef"), "{text}");
+            assert!(config(&i).unwrap().contains(token.text()));
+        }
     }
 
     #[test]
     fn the_pasted_configuration_joins_the_cluster_at_its_release() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Worker,
@@ -463,9 +504,9 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_mins(30),
-        })
-        .unwrap();
-        let config = pasted(&text);
+        };
+        let text = instructions(&i);
+        let config = pasted(&i);
         assert_eq!(config.join.server, "https://10.0.1.10:9345");
         assert_eq!(config.join.role, Role::Worker);
         assert_eq!(config.join.node_names, ["vps-1", "vps-2"]);
@@ -489,7 +530,7 @@ mod tests {
         )
         .unwrap();
         let token = Token::Server(format!("K10{HASH}::server:0123456789abcdef"));
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Server,
@@ -500,9 +541,9 @@ mod tests {
             api_server: &api_server,
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
-        let config = pasted(&text);
+        };
+        let text = instructions(&i);
+        let config = pasted(&i);
         assert_eq!(config.api_server, api_server);
         assert_eq!(config.join.role, Role::Server);
         assert_eq!(config.version.as_deref(), None);
@@ -518,7 +559,7 @@ mod tests {
 
     #[test]
     fn a_cluster_at_the_pin_gives_the_new_node_no_version_so_it_follows_the_pin() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
@@ -529,9 +570,9 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
-        assert_eq!(pasted(&text).version.as_deref(), None, "{text}");
+        };
+        let text = instructions(&i);
+        assert_eq!(pasted(&i).version.as_deref(), None, "{text}");
     }
 
     fn longhorn_text(unprepared: &Unprepared) -> String {
@@ -547,7 +588,6 @@ mod tests {
             unprepared: Some(unprepared),
             ttl: Duration::from_hours(1),
         })
-        .unwrap()
     }
 
     #[test]
@@ -557,7 +597,6 @@ mod tests {
             .unwrap()
             .unwrap();
         let text = longhorn_text(&unprepared);
-        assert!(pasted(&text).storage.longhorn, "{text}");
         assert!(
             text.contains(
                 "Here, add these lines to /etc/zeatend/config.yaml and run zeatend apply:"
@@ -611,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_prepared_server_gets_no_longhorn_step() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
@@ -622,9 +661,9 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
-        assert!(pasted(&text).storage.longhorn, "{text}");
+        };
+        let text = instructions(&i);
+        assert!(pasted(&i).storage.longhorn, "{text}");
         assert!(!text.contains("Here, add these lines"), "{text}");
     }
 
