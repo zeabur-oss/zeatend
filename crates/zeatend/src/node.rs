@@ -18,7 +18,7 @@ use zeatend_host::kubectl::Kubectl;
 use zeatend_host::{cmd, facts, files};
 use zeatend_plan::authentication::{self, ApiServer};
 use zeatend_plan::cluster::{self, Rancher};
-use zeatend_plan::config::{Component, Document, Role};
+use zeatend_plan::config::{Component, Document, JoinCluster, Role};
 use zeatend_plan::token::JoinToken;
 use zeatend_plan::{PlanError, join, ports};
 
@@ -124,6 +124,10 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
             .and_then(internal_ip)
             .ok_or_else(|| InstallError::NoInternalIp(name.clone()))?
     };
+    let snapshot = inventory(&kubectl, distribution, &nodes).await?;
+    if options.role == Role::Worker {
+        crate::doctor::worker::remember(layout.state_dir, &nodes)?;
+    }
     let token = match options.role {
         Role::Worker => {
             let ttl = format!("{}s", options.ttl.as_secs());
@@ -149,7 +153,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
             Token::Server(text.trim().to_owned())
         }
     };
-    let record = crate::installer::read_record(distribution.into()).await?;
+
     // A server turns off what this one turns off and trusts the issuers this one trusts. A
     // worker deploys no packaged components and serves no Kubernetes API.
     let (disable, api_server) = match options.role {
@@ -174,7 +178,8 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         server: &ports::api_server_url(&address, distribution.join_port()),
         role: options.role,
         token: &token,
-        version: record.as_ref().and_then(|r| r.version.as_deref()),
+        version: Some(&snapshot.version),
+        snapshot: Some(&snapshot),
         node_names: &nodes
             .iter()
             .filter_map(|n| n.metadata.name.as_deref())
@@ -190,6 +195,24 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
     output::err(instructions(&instructions_for).trim_end());
     output::stdout(&config(&instructions_for)?);
     Ok(())
+}
+
+async fn inventory(
+    kubectl: &Kubectl,
+    distribution: Rancher,
+    nodes: &[Node],
+) -> Result<JoinCluster, InstallError> {
+    let info: k8s_openapi::apimachinery::pkg::version::Info = kubectl.raw("/version").await?;
+    zeatend_plan::config::check_version(distribution.into(), Some(&info.git_version))?;
+    Ok(JoinCluster {
+        distribution: distribution.into(),
+        version: info.git_version,
+        etcd: nodes.iter().any(crate::join::etcd_member),
+        node_uids: nodes
+            .iter()
+            .filter_map(|n| n.metadata.uid.clone())
+            .collect(),
+    })
 }
 
 fn internal_ip(node: &Node) -> Option<String> {
@@ -235,7 +258,8 @@ struct Instructions<'a> {
     server: &'a str,
     role: Role,
     token: &'a Token,
-    /// The cluster's release, as recorded.
+    snapshot: Option<&'a JoinCluster>,
+    /// The cluster's running release.
     ///
     /// The configuration names it only when it is not this zeatend's pinned release, so the new
     /// node installs it too. Otherwise the node follows the pin, also when a newer zeatend
@@ -341,6 +365,10 @@ fn instructions(i: &Instructions<'_>) -> String {
                 "  {} token delete {id}   # revokes the token",
                 layout.binary
             ),
+        );
+        push(
+            &mut text,
+            "  zeatend doctor --node WORKER_NAME   # runs two temporary Pods",
         );
     }
     text
@@ -471,6 +499,12 @@ fn config(i: &Instructions<'_>) -> Result<String, PlanError> {
     if !i.node_names.is_empty() {
         lines.push(format!("  nodeNames: [{}]", i.node_names.join(", ")));
     }
+    if let Some(snapshot) = i.snapshot {
+        // JSON is a YAML flow mapping. Quote the values supplied by the API.
+        let cluster =
+            serde_json::to_string(snapshot).map_err(|e| PlanError::Config(e.to_string()))?;
+        lines.push(format!("  cluster: {cluster}"));
+    }
     lines.extend(i.api_server.yaml_lines()?);
     Ok(lines.join("\n"))
 }
@@ -512,6 +546,7 @@ mod tests {
             role: Role::Worker,
             token: &worker_token(),
             version: Some("v1.37.1+k3s1"),
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[],
             api_server: &ApiServer::default(),
@@ -544,6 +579,7 @@ mod tests {
                 role,
                 token: &token,
                 version: None,
+                snapshot: None,
                 node_names: &["vps-1"],
                 disable: &[],
                 api_server: &ApiServer::default(),
@@ -565,6 +601,12 @@ mod tests {
             role: Role::Worker,
             token: &worker_token(),
             version: Some("v1.37.1+rke2r1"),
+            snapshot: Some(&JoinCluster {
+                distribution: Distribution::Rke2,
+                version: "v1.37.1+rke2r1".to_owned(),
+                etcd: true,
+                node_uids: vec!["uid-1".to_owned()],
+            }),
             node_names: &["vps-1", "vps-2"],
             disable: &[],
             api_server: &ApiServer::default(),
@@ -577,6 +619,7 @@ mod tests {
         assert_eq!(config.join.server, "https://10.0.1.10:9345");
         assert_eq!(config.join.role, Role::Worker);
         assert_eq!(config.join.node_names, ["vps-1", "vps-2"]);
+        assert_eq!(config.join.cluster.as_ref(), i.snapshot);
         assert_eq!(config.disable, []);
         assert_eq!(config.version.as_deref(), Some("v1.37.1+rke2r1"));
         assert!(text.contains("joins workers for 30m"), "{text}");
@@ -603,6 +646,7 @@ mod tests {
             role: Role::Server,
             token: &token,
             version: None,
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[Component::Traefik, Component::MetricsServer],
             api_server: &api_server,
@@ -633,6 +677,7 @@ mod tests {
             role: Role::Worker,
             token: &worker_token(),
             version: Some(Distribution::K3s.pinned_version()),
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[],
             api_server: &ApiServer::default(),
@@ -651,6 +696,7 @@ mod tests {
             role: Role::Worker,
             token: &worker_token(),
             version: None,
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[],
             api_server: &ApiServer::default(),
@@ -726,6 +772,7 @@ mod tests {
             role: Role::Worker,
             token: &worker_token(),
             version: None,
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[],
             api_server: &ApiServer::default(),
@@ -754,6 +801,7 @@ mod tests {
             role,
             token,
             version: None,
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[],
             api_server: &ApiServer::default(),
@@ -794,6 +842,7 @@ mod tests {
             role: Role::Worker,
             token: &worker_token(),
             version: None,
+            snapshot: None,
             node_names: &["vps-1"],
             disable: &[],
             api_server: &ApiServer::default(),

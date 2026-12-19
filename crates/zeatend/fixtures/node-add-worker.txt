@@ -18,3 +18,4 @@ The token joins workers for 1h. Revoke it once the node is Ready; the node keeps
 When the node is Ready, here:
   /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes -o wide
   /usr/local/bin/k3s token delete abcdef   # revokes the token
+  zeatend doctor --node WORKER_NAME   # runs two temporary Pods

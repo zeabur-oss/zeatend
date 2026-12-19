@@ -446,6 +446,19 @@ pub(crate) fn duration(screens: &Screens, seconds: u64) -> String {
     (screens.duration)(minutes, &rest)
 }
 
+/// Show the sign and scale of the change. JSON keeps the exact byte count.
+fn memory_change(bytes: i64) -> String {
+    let sign = if bytes < 0 { "-" } else { "+" };
+    let magnitude = bytes.unsigned_abs();
+    if magnitude < 1024 * 1024 {
+        format!("{bytes:+} B")
+    } else if magnitude < 1024 * 1024 * 1024 {
+        format!("{sign}{} MiB", magnitude / (1024 * 1024))
+    } else {
+        format!("{sign}{} GiB", gib(magnitude))
+    }
+}
+
 /// A size in bytes as GiB with one decimal, rounded down.
 pub(crate) fn gib(bytes: u64) -> String {
     let tenths = tenths_gib(bytes);

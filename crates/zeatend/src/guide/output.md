@@ -6,9 +6,14 @@ JSON; the default is `text`.
 ## plan
 
 `zeatend plan` prints text for people. `zeatend plan --output json` prints the plan as one JSON
-document, without the host checks. Sizes are in bytes and times in milliseconds. Save it and
-pass it to `zeatend apply --plan FILE`. A plan file from an older zeatend is refused: plan
-again.
+document. Sizes are in bytes and times in milliseconds. A join reports `membership` (`new`, `joined` or
+`unverified`) and a `preflight` array.
+Each entry has a `name`, `status` (`pass`, `warn` or `fail`), `detail` and `fix`. Host checks for
+a first installation appear only in text mode.
+
+A blocked join prints the checks on stdout, reports `failed` on stderr and exits 2. When a
+blocker prevents building a plan, only the checks are available. Pass a saved plan to
+`zeatend apply --plan FILE` only after a successful run with the same zeatend version.
 
 ```sh
 sudo zeatend plan --output json > plan.json
@@ -34,6 +39,10 @@ names what to do.
 ```sh
 sudo zeatend doctor --output json
 ```
+
+For `doctor --node`, the checks include `worker.capacity` (changes in `cpuMillis`
+and `memoryBytes`) or `worker.capacityUnknown` when there is no comparable
+snapshot. `worker.verified` identifies both nodes. `worker.failed` gives the reason.
 
 ## Errors
 

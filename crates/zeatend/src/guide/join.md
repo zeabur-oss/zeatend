@@ -15,6 +15,11 @@ sudo zeatend plan
 its ports this server reaches. A port shown as `CLOSED` is blocked between the two servers:
 tell the person to open it. UDP ports show `unknown`, which is expected.
 
+Read `preflight` in the JSON output. A failed check stops both commands. Report every failure and
+its fix, and discard a failed plan. The inventory reflects the server when `node add` ran. Refresh
+it before a new join if nodes or releases changed. If this machine is already joined, stop here
+unless the person requested an upgrade. Never remove an existing installation automatically.
+
 Show the person the plan and wait for a yes. Then:
 
 ```sh

@@ -453,6 +453,10 @@ fn finding(finding: &Finding) -> String {
         Finding::DnsSearchUnknown { domain, reason } => {
             format!("無法向 DNS 查詢 {domain} 底下的虛構名稱（{reason}）")
         }
+        Finding::WorkerVerified { worker, peer } => format!("{worker} 已就緒且可排程。{worker} 和 {peer} 上的 Pod 可雙向連線。已刪除測試命名空間。"),
+        Finding::WorkerFailed { worker, reason } => format!("無法驗證 {worker}：{reason}"),
+        Finding::WorkerCapacity { cpu_millis, memory_bytes } => format!("自 node add 以來，叢集可分配的 CPU 變化為 {cpu_millis:+}m，記憶體變化為 {}。", super::memory_change(*memory_bytes)),
+        Finding::WorkerCapacityUnknown => "無法比較容量。請在新增下一個節點前，回到產生加入設定的伺服器執行。".to_owned(),
         Finding::NotInstalled => {
             "此主機未安裝 K3s、RKE2 或 KubeSolo，請用 `sudo zeatend apply` 安裝".to_owned()
         }

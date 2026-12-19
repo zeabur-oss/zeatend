@@ -48,6 +48,8 @@ Checks the server and the cluster on it: the host checks, the service, the API s
 
 With `--output json`, `doctor` prints one report: `status` (`pass`, `warn` or `fail`), `exitCode` and `checks`, each with its `name`, `status`, the values of the finding and a `message` in English.
 
+Run `sudo zeatend doctor --node vps-2` on the K3s or RKE2 server that issued the worker configuration. This checks just the worker. It waits for Ready, checks scheduling restrictions and tests traffic both ways between two temporary Pods on different nodes. It removes the test namespace and reports the change in allocatable CPU and memory since the last worker configuration. Check one worker before adding the next.
+
 ## zeatend node add
 
 Prints the configuration and commands that join a new server to this K3s or RKE2 cluster, with a join token. Run it on a server. See [Add nodes](../operations/add-nodes.mdx).

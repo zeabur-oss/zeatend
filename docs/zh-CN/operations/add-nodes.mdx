@@ -73,6 +73,7 @@ With a second node, the Zeabur catalog recommends Longhorn, which needs every no
 When the node is Ready, here:
   /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes -o wide
   /usr/local/bin/k3s token delete abcdef   # revokes the token
+  zeatend doctor --node WORKER_NAME   # runs two temporary Pods
 ```
 
 工作节点的令牌可用于加入工作节点，有效期为一小时。用 `--ttl` 可以修改有效期，例如 `--ttl 30m`，最长为 `24h`。每次运行 `node add` 都会创建新令牌。
@@ -114,19 +115,16 @@ vps-2 joined the cluster as a worker. List the nodes on a server:
 
 ### 检查节点并撤销令牌
 
-在第一台服务器上，运行 `node add` 最后输出的两条命令。第一条列出节点，新节点应显示 `Ready`：
-
-```sh
-sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes -o wide
-```
-
-第二条撤销工作节点的令牌。将 `abcdef` 换成输出中的令牌 ID：
+工作节点就绪后，回到运行 `node add` 的服务器，先用它列出的命令撤销令牌，再用节点名称验证。以 K3s 为例，假设节点名为 `vps-2`，令牌 ID 为 `abcdef`，请运行以下命令。
 
 ```sh
 sudo /usr/local/bin/k3s token delete abcdef
+sudo zeatend doctor --node vps-2
 ```
 
-使用 RKE2 时，命令使用 `/var/lib/rancher/rke2/bin/kubectl`、`/etc/rancher/rke2/rke2.yaml` 和 `rke2 token delete`。服务器令牌无法通过这种方式撤销。
+使用 RKE2 时，请用 `rke2 token delete` 撤销令牌。如果加入的是服务器，请跳过这两条命令，并妥善保管服务器令牌。
+
+Zeatend 会等待节点就绪、检查调度限制，再将两个临时 Pod 调度到不同节点，测试双向通信。测试结束后会删除测试命名空间，并显示自上次生成工作节点配置以来，集群可分配的 CPU 和内存变化。请先验证完一个节点，再加入下一个。
 
 保留新服务器上的 `/etc/zeatend/config.yaml`，升级时 `zeatend apply` 还会读取这个文件。文件中的令牌撤销后，就无法再用于加入节点。
 

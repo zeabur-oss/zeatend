@@ -501,6 +501,10 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::DnsSearchUnknown { domain, reason } => {
             format!("could not ask DNS about a made-up name under {domain} ({reason})")
         }
+        Finding::WorkerVerified { worker, peer } => format!("{worker} is Ready and schedulable. Pods on {worker} and {peer} reached each other. Test namespace deleted."),
+        Finding::WorkerFailed { worker, reason } => format!("Could not verify {worker}: {reason}"),
+        Finding::WorkerCapacity { cpu_millis, memory_bytes } => format!("Change in cluster allocatable resources since node add: CPU {cpu_millis:+}m, memory {}", super::memory_change(*memory_bytes)),
+        Finding::WorkerCapacityUnknown => "Cannot compare capacity. Run on the server that issued the join configuration before adding another worker.".to_owned(),
         Finding::NotInstalled => "K3s, RKE2, and KubeSolo are not installed on this host; install \
                                   with `sudo zeatend apply`"
             .to_owned(),

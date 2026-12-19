@@ -56,9 +56,10 @@ fn secret_paths(distribution: Distribution) -> Vec<&'static str> {
 
 /// Files left by Kubernetes distributions, and the id of the distribution that owns each, which
 /// an install of the same distribution does not report.
-const OTHERS: [(&str, &str, Option<&str>); 9] = [
+const OTHERS: [(&str, &str, Option<&str>); 10] = [
     ("/usr/local/bin/k3s", "K3s", Some("k3s")),
     ("/etc/rancher/k3s", "K3s", Some("k3s")),
+    ("/etc/kubernetes/kubelet.conf", "kubeadm", None),
     ("/etc/kubernetes/admin.conf", "kubeadm", None),
     ("/var/lib/k0s", "k0s", None),
     ("/snap/bin/microk8s", "MicroK8s", None),

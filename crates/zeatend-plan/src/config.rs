@@ -293,6 +293,23 @@ pub struct Join {
     /// The names of the cluster's nodes; this node takes another.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub node_names: Vec<String>,
+    /// Cluster facts collected by `node add`, before the new host has API credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<JoinCluster>,
+}
+
+/// The server's view at token creation. Node UIDs distinguish clusters with identical names.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JoinCluster {
+    /// The distribution running on the server.
+    pub distribution: Distribution,
+    /// The running release.
+    pub version: String,
+    /// A server can join K3s only with embedded etcd.
+    pub etcd: bool,
+    /// Compare these with the nodes visible to an installed kubelet.
+    pub node_uids: Vec<String>,
 }
 
 impl std::fmt::Debug for Join {
@@ -303,6 +320,7 @@ impl std::fmt::Debug for Join {
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
             .field("token_file", &self.token_file)
             .field("node_names", &self.node_names)
+            .field("cluster", &self.cluster)
             .finish()
     }
 }
@@ -458,7 +476,12 @@ pub fn server_address(url: &str, default_port: u16) -> Result<(String, u16), Pla
 
 /// A release override is a release tag of the distribution, `v1.37.1+k3s1` or `v1.37.1+rke2r1`.
 /// `KubeSolo` takes none.
-fn check_version(distribution: Distribution, version: Option<&str>) -> Result<(), PlanError> {
+/// Validate a release from the API before writing it to a join file.
+///
+/// # Errors
+///
+/// Returns an error when the tag does not belong to this distribution.
+pub fn check_version(distribution: Distribution, version: Option<&str>) -> Result<(), PlanError> {
     let Some(version) = version else {
         return Ok(());
     };

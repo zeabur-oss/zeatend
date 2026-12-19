@@ -405,24 +405,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
     host_files.extend(facts.facts.apparmor_profile());
     host_files.push(facts.facts.inotify_sysctl());
 
-    findings.push(Finding::SameRegion);
-
-    let rtt = rtt(&facts.rtt_us);
-    match rtt {
-        None => findings.push(Finding::ServerUnreachable {
-            server: join.server.clone(),
-            port,
-        }),
-        Some(rtt) => findings.extend(rtt_finding(rtt, port)),
-    }
-
-    let ports = ports(distribution, join.role, &facts.ports, &host, &mut findings);
-    findings.extend(standing_findings(
-        distribution,
-        join.role,
-        facts.token_pinned,
-    ));
-
+    let (rtt, ports) = connection(config, facts, distribution, &host, port, &mut findings);
     Ok(JoinPlan {
         facts: facts.facts.clone(),
         node_name,
@@ -442,6 +425,50 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
         findings: findings.into_iter().map(Check::from).collect(),
         preconditions: Preconditions::default(),
     })
+}
+
+/// Report connectivity even if a name collision or missing package manager prevents planning.
+///
+/// # Errors
+///
+/// Returns an error for an invalid server address or a single-node distribution.
+pub fn connection_checks(config: &JoinConfig, facts: &JoinFacts) -> Result<Vec<Check>, PlanError> {
+    let distribution = config.rancher()?;
+    let (host, port) =
+        crate::config::server_address(&config.join.server, distribution.join_port())?;
+    let mut findings = Vec::new();
+    connection(config, facts, distribution, &host, port, &mut findings);
+    Ok(findings.into_iter().map(Check::from).collect())
+}
+
+fn connection(
+    config: &JoinConfig,
+    facts: &JoinFacts,
+    distribution: Rancher,
+    host: &str,
+    port: u16,
+    findings: &mut Vec<Finding>,
+) -> (Option<Rtt>, Vec<Port>) {
+    let join = &config.join;
+    findings.push(Finding::SameRegion);
+
+    let rtt = rtt(&facts.rtt_us);
+    match rtt {
+        None => findings.push(Finding::ServerUnreachable {
+            server: join.server.clone(),
+            port,
+        }),
+        Some(rtt) => findings.extend(rtt_finding(rtt, port)),
+    }
+
+    let ports = ports(distribution, join.role, &facts.ports, host, findings);
+    findings.extend(standing_findings(
+        distribution,
+        join.role,
+        facts.token_pinned,
+    ));
+
+    (rtt, ports)
 }
 
 #[cfg(test)]

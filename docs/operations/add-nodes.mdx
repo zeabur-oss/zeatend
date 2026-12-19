@@ -73,6 +73,7 @@ With a second node, the Zeabur catalog recommends Longhorn, which needs every no
 When the node is Ready, here:
   /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes -o wide
   /usr/local/bin/k3s token delete abcdef   # revokes the token
+  zeatend doctor --node WORKER_NAME   # runs two temporary Pods
 ```
 
 A worker's token joins workers for one hour. Change that with `--ttl`, such as `--ttl 30m`, up to `24h`. Each run of `node add` makes a new token.
@@ -114,19 +115,16 @@ vps-2 joined the cluster as a worker. List the nodes on a server:
 
 ### Check the node and revoke the token
 
-On the first server, run the two commands that `node add` printed last. The first lists the nodes; the new one shows `Ready`:
-
-```sh
-sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes -o wide
-```
-
-The second revokes the worker's token. Replace `abcdef` with the token ID it printed:
+When the worker is Ready, return to the server where you ran `node add`. Run the token deletion command it printed, then verify the worker by name. For example, for a K3s worker named `vps-2` with token ID `abcdef`:
 
 ```sh
 sudo /usr/local/bin/k3s token delete abcdef
+sudo zeatend doctor --node vps-2
 ```
 
-On RKE2, the commands use `/var/lib/rancher/rke2/bin/kubectl`, `/etc/rancher/rke2/rke2.yaml` and `rke2 token delete`. A server token can't be revoked this way.
+On RKE2, use `rke2 token delete`. Skip both commands when adding a server. Keep the server token private.
+
+`doctor --node` waits for Ready, checks scheduling restrictions and tests traffic both ways between two temporary Pods on different nodes. It removes the test namespace and reports the change in allocatable CPU and memory since the last worker configuration. Check one worker before adding the next.
 
 Keep `/etc/zeatend/config.yaml` on the new server: `zeatend apply` reads it again when you upgrade. A revoked token in it joins nothing.
 
