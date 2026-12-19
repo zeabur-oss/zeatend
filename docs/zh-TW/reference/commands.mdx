@@ -58,6 +58,10 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 | `--address <address>` | 這個節點的 `InternalIP` | 新伺服器連到這台伺服器時使用的位址。 |
 | `--ttl <time>` | `1h` | 工作節點權杖可供節點加入的有效時間，例如 `30m` 或 `2h`；範圍為 `1m` 到 `24h`。 |
 
+## zeatend node join
+
+從 stdin 讀取 `node add` 輸出的加入設定，以權限 0600 寫入設定檔。請在新伺服器上以 root 執行，接在 `node add` 的管線後面。只有收到加入設定時才會寫入，也不會取代用來安裝叢集的設定。
+
 ## zeatend uninstall
 
 從這台伺服器移除 K3s、RKE2 或 KubeSolo，以及 Zeatend 的檔案。執行前會顯示要移除和保留的內容，並詢問確認。磁碟區會保留，可以安全地重複執行，詳見[解除安裝](../operations/uninstall.mdx)。

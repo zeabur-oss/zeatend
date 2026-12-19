@@ -57,6 +57,9 @@ impl From<&InstallError> for Failure {
             E::NoTerminal => (Kind::NeedsInput, &["zeatend guide uninstall"]),
             E::Plan(PlanError::NoJoinToken) => (Kind::NeedsInput, &["zeatend guide join"]),
             E::NoInternalIp(_) => (Kind::NeedsInput, &["zeatend guide add-node"]),
+            E::NoPipe | E::NotJoin | E::NotNewNode(_) => {
+                (Kind::NeedsInput, &["zeatend guide add-node"])
+            }
             E::UnitFailed(failure) => return failure.clone(),
             E::NotPlan { .. } | E::Stale(_) => (Kind::Failed, &["zeatend plan --output json"]),
             E::Blocked(_) | E::HostNotReady => (Kind::Failed, &["zeatend doctor"]),

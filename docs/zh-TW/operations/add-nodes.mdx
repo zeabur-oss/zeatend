@@ -41,10 +41,10 @@ description: 用管線把 zeatend node add 的設定送到新伺服器，在那�
 在一台能用 SSH 連到兩台伺服器的電腦上執行：
 
 ```sh
-ssh <server> sudo zeatend node add | ssh <new-server> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
+ssh <server> sudo zeatend node add | ssh <new-server> sudo zeatend node join
 ```
 
-`node add` 在叢集的伺服器上執行，把含有加入權杖的設定印到 stdout，再由管線寫進新伺服器的 `/etc/zeatend/config.yaml`，權限為 0600。權杖不會出現在你的畫面上。如果沒有這樣的電腦，就在伺服器上執行 `(umask 077; sudo zeatend node add > join.yaml)`，讓檔案只有你能讀。用 `scp` 把它複製到新伺服器，在那裡執行 `sudo install -D -m 0600 join.yaml /etc/zeatend/config.yaml`，再把兩台伺服器上的 `join.yaml` 刪掉。
+`node add` 在叢集的伺服器上執行，把含有加入權杖的設定印到 stdout，再由新伺服器上的 `node join` 寫進 `/etc/zeatend/config.yaml`，權限為 0600。`node join` 只在收到加入設定時才寫入，所以 `node add` 失敗時什麼都不會改。權杖不會出現在你的畫面上。如果沒有這樣的電腦，就在伺服器上執行 `(umask 077; sudo zeatend node add > join.yaml)`，讓檔案只有你能讀。用 `scp` 把它複製到新伺服器，在那裡執行 `sudo zeatend node join < join.yaml`，再把兩台伺服器上的 `join.yaml` 刪掉。
 
 要新增伺服器而非工作節點，請加上 `--role server`。新伺服器會連到這個節點的 `InternalIP`；要使用其他位址，請加上 `--address <address>`。
 

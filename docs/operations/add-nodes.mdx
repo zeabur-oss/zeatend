@@ -41,10 +41,10 @@ Add my new server to my Zeatend cluster by following https://oss.zeabur.com/docs
 From a computer that reaches both servers over SSH, run:
 
 ```sh
-ssh <server> sudo zeatend node add | ssh <new-server> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
+ssh <server> sudo zeatend node add | ssh <new-server> sudo zeatend node join
 ```
 
-`node add` runs on a server of the cluster. It writes the join configuration, which holds the join token, to stdout, and the pipe writes it to `/etc/zeatend/config.yaml` on the new server with mode 0600. The token never shows on your screen. Without such a computer, run `(umask 077; sudo zeatend node add > join.yaml)` on the server, so that only you can read the file. Copy it to the new server with `scp`, run `sudo install -D -m 0600 join.yaml /etc/zeatend/config.yaml` there, and then delete `join.yaml` on both servers.
+`node add` runs on a server of the cluster. It writes the join configuration, which holds the join token, to stdout, and `node join` on the new server writes it to `/etc/zeatend/config.yaml` with mode 0600. `node join` writes nothing unless it receives a join configuration, so a failed `node add` changes nothing. The token never shows on your screen. Without such a computer, run `(umask 077; sudo zeatend node add > join.yaml)` on the server, so that only you can read the file. Copy it to the new server with `scp`, run `sudo zeatend node join < join.yaml` there, and then delete `join.yaml` on both servers.
 
 Add `--role server` to add a server instead of a worker. The new server reaches this one at this node's `InternalIP`; to use another address, add `--address <address>`.
 

@@ -10,11 +10,13 @@ Install zeatend of the same version on the new server first: see step 2. Then ru
 the person's computer, which reaches both servers over SSH:
 
 ```sh
-ssh admin@10.0.1.10 sudo zeatend node add | ssh admin@10.0.1.11 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
+ssh admin@10.0.1.10 sudo zeatend node add | ssh admin@10.0.1.11 sudo zeatend node join
 ```
 
 `node add` runs on the cluster server. It writes the join configuration, which holds the join
-token, to stdout, and the pipe writes it on the new server with mode 0600. Never run `node add`
+token, to stdout. On the new server, `node join` checks that it is a join configuration and
+writes it to `/etc/zeatend/config.yaml` with mode 0600; if `node add` fails, it writes nothing.
+Never run `node add`
 without the pipe, and never print the file: the token must not reach your output. On stderr it
 prints the steps and the token's id, which is not secret.
 

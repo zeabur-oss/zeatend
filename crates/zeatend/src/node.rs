@@ -5,7 +5,10 @@
 //! which a bootstrap token cannot replace. A K3s server joins only a cluster on etcd
 //! (<https://docs.k3s.io/datastore/ha-embedded>). The new VM's own `zeatend plan` then checks the
 //! ports and the round-trip time to this server before it joins.
+//!
+//! `node join`, run on the new VM, receives the configuration from a pipe and writes it.
 
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -285,8 +288,7 @@ fn instructions(i: &Instructions<'_>) -> String {
     push(
         &mut text,
         &format!(
-            "  ssh <this server> sudo {} | ssh <new VM> \
-             'sudo sh -c \"umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml\"'",
+            "  ssh <this server> sudo {} | ssh <new VM> sudo zeatend node join",
             node_add(i)
         ),
     );
@@ -380,6 +382,45 @@ fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
         }
     }
     push(text, "");
+}
+
+/// `node join`: writes the join configuration on stdin to `path`.
+pub(crate) fn join(path: &Path) -> Result<(), InstallError> {
+    let mut stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return Err(InstallError::NoPipe);
+    }
+    let mut text = String::new();
+    stdin
+        .read_to_string(&mut text)
+        .map_err(InstallError::Stdin)?;
+    receive(path, &text)?;
+    let config = if path == Path::new(load::DEFAULT_CONFIG) {
+        String::new()
+    } else {
+        format!(" --config {}", path.display())
+    };
+    output::err(&format!(
+        "Wrote {}. Next, as root: zeatend plan{config}, then zeatend apply{config}.",
+        path.display()
+    ));
+    Ok(())
+}
+
+/// Writes `text` to `path` with mode 0600 when it is a join configuration. A failed `node add`
+/// at the other end of the pipe sends nothing, and that changes nothing here. A file that installs
+/// a cluster is not replaced: the pipe went to the wrong host.
+fn receive(path: &Path, text: &str) -> Result<(), InstallError> {
+    if !matches!(Document::parse(text), Ok(Document::Join(_))) {
+        return Err(InstallError::NotJoin);
+    }
+    if let Ok(existing) = std::fs::read_to_string(path)
+        && matches!(Document::parse(&existing), Ok(Document::Install(_)))
+    {
+        return Err(InstallError::NotNewNode(path.to_owned()));
+    }
+    files::write(path, 0o600, text.as_bytes())?;
+    Ok(())
 }
 
 /// The `node add` command with the options of this run, so the pipe makes the same configuration.
@@ -744,5 +785,68 @@ mod tests {
             "{worker}"
         );
         assert_eq!(crate::parse_ttl("1h30m"), Ok(Duration::from_mins(90)));
+    }
+
+    fn join_config() -> String {
+        config(&Instructions {
+            distribution: Rancher::K3s,
+            server: "https://10.0.1.10:6443",
+            role: Role::Worker,
+            token: &worker_token(),
+            version: None,
+            node_names: &["vps-1"],
+            disable: &[],
+            api_server: &ApiServer::default(),
+            unprepared: None,
+            ttl: Duration::from_hours(1),
+            address: None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn node_join_writes_the_configuration_for_root_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("zeatend/config.yaml");
+        receive(&path, &join_config()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), join_config());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        load::document(&path).unwrap();
+    }
+
+    /// A failed `node add` sends nothing, or an error that is not a configuration.
+    #[test]
+    fn node_join_keeps_the_file_when_the_pipe_brings_no_join_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        receive(&path, &join_config()).unwrap();
+        for text in [
+            "",
+            "distribution: k3s\n",
+            "Error: no K3s or RKE2 admin kubeconfig here\n",
+        ] {
+            assert!(
+                matches!(receive(&path, text), Err(InstallError::NotJoin)),
+                "{text:?}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), join_config());
+    }
+
+    #[test]
+    fn node_join_does_not_replace_the_configuration_of_an_installed_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, "distribution: rke2\n").unwrap();
+        assert!(matches!(
+            receive(&path, &join_config()),
+            Err(InstallError::NotNewNode(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "distribution: rke2\n"
+        );
     }
 }
