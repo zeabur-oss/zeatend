@@ -184,6 +184,40 @@ fn cluster_checks(config: &JoinConfig, joined: bool, checks: &mut Vec<ResultLine
     ));
 }
 
+/// Only a join started by apply can leave resumable files. Never store credentials here.
+pub(super) const PENDING: &str = "pending-join.sha256";
+
+pub(super) fn fingerprint(config: &JoinConfig, token: &str) -> Result<String, super::InstallError> {
+    let input =
+        serde_json::to_vec(&(config, token)).map_err(|e| super::InstallError::Serialize {
+            what: "pending join",
+            reason: e.to_string(),
+        })?;
+    Ok(zeatend_host::download::sha256(&input))
+}
+
+fn resumable(config: &JoinConfig, token: &str, root: &Path) -> bool {
+    let Ok(distribution) = config.rancher() else {
+        return false;
+    };
+    let layout = config.distribution.layout();
+    let at = |path: &str| root.join(path.trim_start_matches('/'));
+    // A kubelet or server that has acquired credentials must prove live membership.
+    if [
+        layout.kubelet_cert,
+        layout.admin_kubeconfig,
+        distribution.paths().kubelet_kubeconfig,
+    ]
+    .iter()
+    .any(|path| at(path).try_exists().unwrap_or(true))
+    {
+        return false;
+    }
+    let marker = at(layout.state_dir).join(PENDING);
+    std::fs::read_to_string(marker)
+        .is_ok_and(|saved| fingerprint(config, token).is_ok_and(|current| saved == current))
+}
+
 pub(super) async fn run(
     config: &JoinConfig,
     facts: &JoinFacts,
@@ -218,6 +252,12 @@ pub(super) async fn run(
             Status::Fail,
             "Already joined, but the requested service is not running",
         )
+    } else if installed
+        && !facts.unit_running
+        && facts.facts.record.is_none()
+        && resumable(config, token, Path::new("/"))
+    {
+        (Membership::New, Status::Pass, "Resume the unfinished join")
     } else if installed {
         (
             Membership::Unverified,
@@ -291,6 +331,31 @@ mod tests {
     use zeatend_plan::config::JoinCluster;
 
     use super::*;
+
+    #[test]
+    fn only_the_same_unfinished_join_can_resume_before_credentials_exist() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let mut config = JoinConfig::parse("distribution: k3s\njoin: {server: 'https://example.org:6443', role: server, token: example}").unwrap();
+        let layout = config.distribution.layout();
+        let at = |path: &str| root.join(path.trim_start_matches('/'));
+        std::fs::create_dir_all(at(layout.data_dir)).unwrap();
+        assert!(!resumable(&config, "example", root));
+        let marker = at(layout.state_dir).join(PENDING);
+        zeatend_host::files::write(
+            &marker,
+            0o600,
+            fingerprint(&config, "example").unwrap().as_bytes(),
+        )
+        .unwrap();
+        assert!(resumable(&config, "example", root));
+        assert!(!resumable(&config, "new-token", root));
+        config.join.role = Role::Worker;
+        assert!(!resumable(&config, "example", root));
+        config.join.role = Role::Server;
+        zeatend_host::files::write(&at(layout.kubelet_cert), 0o600, b"existing").unwrap();
+        assert!(!resumable(&config, "example", root));
+    }
 
     #[test]
     fn membership_requires_the_same_cluster_and_machine() {

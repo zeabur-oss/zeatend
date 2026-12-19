@@ -193,6 +193,14 @@ pub(crate) async fn apply(
         removed: &plan.removed_files,
         server: plan.role == Role::Server,
     };
+    let pending = Path::new(layout.state_dir).join(preflight::PENDING);
+    if plan.facts.record.is_none() {
+        files::write(
+            &pending,
+            0o600,
+            preflight::fingerprint(config, &token)?.as_bytes(),
+        )?;
+    }
     let restarted = apply::install_cluster(&install, &mut steps).await?;
 
     let name = plan.node_name.clone();
@@ -214,6 +222,7 @@ pub(crate) async fn apply(
         &Record::new(distribution.into(), &plan.cluster.version),
     )?;
 
+    files::remove(&pending)?;
     output::step(messages.done);
     output::line(&(messages.joined)(&crate::i18n::Joined {
         node: &name,
