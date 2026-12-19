@@ -90,52 +90,52 @@ pub(super) fn describe(check: &Check) -> ResultLine {
 const REFRESH: &str =
     "Generate a fresh join configuration with zeatend node add on the intended server.";
 
-fn member(nodes: &[Node], name: &str, machine: &str, anchors: &[String]) -> bool {
+fn same_machine(node: &Node, name: &str, machine: &str) -> bool {
     !machine.is_empty()
-        && nodes.iter().any(|n| {
-            n.metadata
-                .uid
-                .as_ref()
-                .is_some_and(|uid| anchors.contains(uid))
-        })
-        && nodes.iter().any(|n| {
-            n.metadata.name.as_deref() == Some(name)
-                && n.status
-                    .as_ref()
-                    .and_then(|s| s.node_info.as_ref())
-                    .is_some_and(|info| info.machine_id == machine)
-        })
+        && node.metadata.name.as_deref() == Some(name)
+        && node
+            .status
+            .as_ref()
+            .and_then(|s| s.node_info.as_ref())
+            .is_some_and(|info| info.machine_id == machine)
+}
+
+fn member(nodes: &[Node], name: &str, machine: &str, anchors: &[String]) -> bool {
+    nodes.iter().any(|n| {
+        n.metadata
+            .uid
+            .as_ref()
+            .is_some_and(|uid| anchors.contains(uid))
+    }) && nodes.iter().any(|n| same_machine(n, name, machine))
 }
 
 async fn joined(config: &JoinConfig, facts: &JoinFacts, token: &str) -> bool {
     let (Ok(d), Some(name)) = (config.rancher(), &facts.facts.node_name) else {
         return false;
     };
-    let Ok(nodes) = super::own_kubectl(d)
-        .raw::<List<Node>>("/api/v1/nodes")
-        .await
-    else {
-        return false;
-    };
     let Ok(machine) = std::fs::read_to_string("/etc/machine-id") else {
         return false;
     };
-    if let Some(snapshot) = &config.join.cluster {
-        return member(&nodes.items, name, machine.trim(), &snapshot.node_uids);
+    if config.join.role == Role::Server
+        && let Some(snapshot) = &config.join.cluster
+    {
+        return zeatend_host::kubectl::Kubectl::admin(config.distribution)
+            .raw::<List<Node>>("/api/v1/nodes")
+            .await
+            .is_ok_and(|nodes| member(&nodes.items, name, machine.trim(), &snapshot.node_uids));
     }
-    // Legacy configurations have no inventory. Require the original managed join token.
-    let same_token =
-        std::fs::read_to_string(d.paths().join_token_file).is_ok_and(|old| old.trim() == token);
-    same_token
-        && nodes.items.iter().any(|n| {
-            n.metadata.name.as_ref() == Some(name)
-                && n.status
-                    .as_ref()
-                    .and_then(|s| s.node_info.as_ref())
-                    .is_some_and(|info| {
-                        !machine.trim().is_empty() && info.machine_id == machine.trim()
-                    })
-        })
+
+    // The Node authorizer only permits the kubelet to get its own Node. Bind that
+    // identity to the server and credentials installed by the original join.
+    let Ok(expected) = d.join_file(&config.join.server) else {
+        return false;
+    };
+    std::fs::read_to_string(expected.path).is_ok_and(|saved| saved == expected.content)
+        && std::fs::read_to_string(d.paths().join_token_file).is_ok_and(|old| old.trim() == token)
+        && super::own_kubectl(d)
+            .get::<Node>("node", name, None)
+            .await
+            .is_ok_and(|node| node.is_some_and(|n| same_machine(&n, name, machine.trim())))
 }
 
 fn cluster_checks(config: &JoinConfig, joined: bool, checks: &mut Vec<ResultLine>) {
