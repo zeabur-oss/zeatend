@@ -2,6 +2,18 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.1.9 (2026-12-19)
+
+### Fixes
+
+#### `zeatend guide` for agents, and no install screens without a terminal
+
+`zeatend guide` lists the topics and rules, and `zeatend guide TOPIC` prints the steps to install, join, add a node, check, uninstall and read the output. The text is part of the binary, so it matches the version. `zeatend` with no command and no terminal on stdin, stderr or stdout now exits 4 and points to `zeatend guide`, where it printed another message and exited 2.
+
+#### `--output json` for `plan`, `apply` and `doctor`, and JSON errors
+
+`zeatend plan --json` and `zeatend apply --json` are now `--output json`, and `--json` is gone: change the scripts that use it. `zeatend doctor --output json` prints one report with its status, exit code and checks. With `--output json`, an error is one JSON object on stderr with `kind`, `detail` and `next`. Exit codes are now the same for every command: 2 when it failed or its command line is invalid, 3 when a download cannot be reached or `doctor` cannot run, and 4 when the person has to decide; they were 1 before.
+
 ## 0.1.8 (2026-12-15)
 
 ### Fixes
