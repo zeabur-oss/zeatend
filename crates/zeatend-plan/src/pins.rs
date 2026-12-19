@@ -30,7 +30,7 @@ pub struct Rke2Files {
     pub images_canal: &'static str,
 }
 
-/// The RKE2 release zeatend installs, published 2026-12-17.
+/// The RKE2 release zeatend installs.
 pub const RKE2: Rke2 = Rke2 {
     version: "v1.37.4+rke2r1",
     kubernetes: "1.37",
@@ -83,8 +83,7 @@ pub struct K3s {
     pub install_script: &'static str,
 }
 
-/// The K3s release zeatend installs, published 2026-12-16: the Kubernetes release of
-/// [`RKE2`].
+/// The K3s release zeatend installs.
 pub const K3S: K3s = K3s {
     version: "v1.37.4+k3s1",
     kubernetes: "1.37",
@@ -173,12 +172,7 @@ pub struct KubeSolo {
     pub offline: ArchFiles,
 }
 
-/// The `KubeSolo` release zeatend installs, published 2026-12-07. It fixes CVEs in the v1.3.1
-/// image, so it skips the seven-day minimum release age.
-///
-/// It ships Kubernetes 1.36.6: `KubeSolo` has no 1.37 release yet, so a `KubeSolo` host runs one
-/// minor behind K3s and RKE2. Upstream publishes checksums only on the release page, so the
-/// digests are copied here as for RKE2.
+/// The `KubeSolo` release zeatend installs.
 pub const KUBESOLO: KubeSolo = KubeSolo {
     version: "v1.3.2",
     kubernetes: "1.36",
