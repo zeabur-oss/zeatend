@@ -31,9 +31,6 @@ pub struct Rke2Files {
 }
 
 /// The RKE2 release zeatend installs, published 2026-12-17.
-///
-/// Its Kubernetes v1.37.4 updates golang.org/x/net and golang.org/x/text to fix CVE-2026-78663,
-/// CVE-2026-78661 and CVE-2026-97045, so it skips the seven-day minimum release age.
 pub const RKE2: Rke2 = Rke2 {
     version: "v1.37.4+rke2r1",
     kubernetes: "1.37",
