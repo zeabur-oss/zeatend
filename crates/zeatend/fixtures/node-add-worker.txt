@@ -7,7 +7,7 @@ Before you start
 
 The join configuration is on stdout. It holds the token: send it to the new VM through a pipe, never through a chat or a ticket. With zeatend in /usr/local/bin on the new VM:
 
-  ssh <this server> sudo zeatend node add | ssh <new VM> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
+  ssh <this server> sudo zeatend node add --ttl 1h | ssh <new VM> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
 
 Then on the new VM, as root:
   zeatend plan    # what it installs, the distance to this server, the ports and warnings

@@ -180,6 +180,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         api_server: &api_server,
         unprepared: options.unprepared.as_ref(),
         ttl: options.ttl,
+        address: options.address.as_deref(),
     };
     // The configuration holds the token, so it alone goes to stdout: a pipe carries it to the new
     // server and nothing prints it.
@@ -246,6 +247,8 @@ struct Instructions<'a> {
     /// This server's configuration, when it does not turn on `storage.longhorn`.
     unprepared: Option<&'a Unprepared>,
     ttl: Duration,
+    /// The `--address` given to `node add`.
+    address: Option<&'a str>,
 }
 
 fn push(text: &mut String, line: &str) {
@@ -281,8 +284,11 @@ fn instructions(i: &Instructions<'_>) -> String {
     push(&mut text, "");
     push(
         &mut text,
-        "  ssh <this server> sudo zeatend node add | ssh <new VM> \
-         'sudo sh -c \"umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml\"'",
+        &format!(
+            "  ssh <this server> sudo {} | ssh <new VM> \
+             'sudo sh -c \"umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml\"'",
+            node_add(i)
+        ),
     );
     push(&mut text, "");
     push(&mut text, "Then on the new VM, as root:");
@@ -376,6 +382,18 @@ fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
     push(text, "");
 }
 
+/// The `node add` command with the options of this run, so the pipe makes the same configuration.
+fn node_add(i: &Instructions<'_>) -> String {
+    let role = match i.role {
+        Role::Worker => format!("--ttl {}", duration(i.ttl)),
+        Role::Server => "--role server".to_owned(),
+    };
+    i.address.map_or_else(
+        || format!("zeatend node add {role}"),
+        |address| format!("zeatend node add {role} --address {address}"),
+    )
+}
+
 /// `30m`, `1h` or `1h30m`.
 fn duration(ttl: Duration) -> String {
     let minutes = ttl.as_secs() / 60;
@@ -458,6 +476,7 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
+            address: None,
         };
         let text = instructions(&i);
         assert_eq!(text, include_str!("../fixtures/node-add-worker.txt"));
@@ -489,6 +508,7 @@ mod tests {
                 api_server: &ApiServer::default(),
                 unprepared: None,
                 ttl: Duration::from_hours(1),
+                address: None,
             };
             let text = instructions(&i);
             assert!(!text.contains("0123456789abcdef"), "{text}");
@@ -509,6 +529,7 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_mins(30),
+            address: None,
         };
         let text = instructions(&i);
         let config = pasted(&i);
@@ -546,6 +567,7 @@ mod tests {
             api_server: &api_server,
             unprepared: None,
             ttl: Duration::from_hours(1),
+            address: None,
         };
         let text = instructions(&i);
         let config = pasted(&i);
@@ -575,6 +597,7 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
+            address: None,
         };
         let text = instructions(&i);
         assert_eq!(pasted(&i).version.as_deref(), None, "{text}");
@@ -592,6 +615,7 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: Some(unprepared),
             ttl: Duration::from_hours(1),
+            address: None,
         })
     }
 
@@ -666,6 +690,7 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
+            address: None,
         };
         let text = instructions(&i);
         assert!(pasted(&i).storage.longhorn, "{text}");
@@ -679,5 +704,45 @@ mod tests {
             Token::Bootstrap("abcdef.0123456789abcdef".to_owned()).bootstrap_id(),
             Some("abcdef")
         );
+    }
+
+    fn pipe_line(role: Role, token: &Token, ttl: Duration, address: Option<&str>) -> String {
+        let text = instructions(&Instructions {
+            distribution: Rancher::K3s,
+            server: "https://10.0.1.10:6443",
+            role,
+            token,
+            version: None,
+            node_names: &["vps-1"],
+            disable: &[],
+            api_server: &ApiServer::default(),
+            unprepared: None,
+            ttl,
+            address,
+        });
+        text.lines()
+            .find(|l| l.contains("| ssh <new VM>"))
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn the_pipe_runs_node_add_with_the_same_options() {
+        let server = pipe_line(
+            Role::Server,
+            &Token::Server("K10abc::server:secret".to_owned()),
+            Duration::from_hours(1),
+            Some("203.0.113.5"),
+        );
+        assert!(
+            server.contains("sudo zeatend node add --role server --address 203.0.113.5 |"),
+            "{server}"
+        );
+        let worker = pipe_line(Role::Worker, &worker_token(), Duration::from_mins(90), None);
+        assert!(
+            worker.contains("sudo zeatend node add --ttl 1h30m |"),
+            "{worker}"
+        );
+        assert_eq!(crate::parse_ttl("1h30m"), Ok(Duration::from_mins(90)));
     }
 }
