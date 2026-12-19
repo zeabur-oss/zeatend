@@ -44,7 +44,7 @@ description: 用管道把 zeatend node add 的配置发送到新服务器，在�
 ssh <server> sudo zeatend node add | ssh <new-server> 'sudo sh -c "umask 077; mkdir -p /etc/zeatend; cat > /etc/zeatend/config.yaml"'
 ```
 
-`node add` 在集群的服务器上运行，把包含加入令牌的配置输出到 stdout，再由管道写入新服务器的 `/etc/zeatend/config.yaml`，权限为 0600。令牌不会出现在你的屏幕上。如果没有这样的电脑，就在服务器上运行 `sudo zeatend node add > join.yaml`，用 `scp` 把文件复制到新服务器，然后删除它。
+`node add` 在集群的服务器上运行，把包含加入令牌的配置输出到 stdout，再由管道写入新服务器的 `/etc/zeatend/config.yaml`，权限为 0600。令牌不会出现在你的屏幕上。如果没有这样的电脑，就在服务器上运行 `(umask 077; sudo zeatend node add > join.yaml)`，让文件只有你能读。用 `scp` 把它复制到新服务器，在那里运行 `sudo install -D -m 0600 join.yaml /etc/zeatend/config.yaml`，然后删除两台服务器上的 `join.yaml`。
 
 添加 `--role server` 可以加入服务器节点，而非工作节点。新服务器会通过当前节点的 `InternalIP` 连接；要使用其他地址，添加 `--address <address>`。
 

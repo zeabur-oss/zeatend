@@ -315,40 +315,7 @@ fn instructions(i: &Instructions<'_>) -> String {
     }
     push(&mut text, "");
     if let Some(unprepared) = i.unprepared {
-        let path = unprepared.path.display();
-        let apply = if unprepared.path == Path::new(load::DEFAULT_CONFIG) {
-            "zeatend apply".to_owned()
-        } else {
-            format!("zeatend apply --config {path}")
-        };
-        push(
-            &mut text,
-            "With a second node, the Zeabur catalog recommends Longhorn, which needs every node \
-             prepared.",
-        );
-        match &unprepared.file {
-            None => {
-                push(
-                    &mut text,
-                    &format!("Here, add these lines to {path} and run {apply}:"),
-                );
-                push(&mut text, "  storage:");
-                push(&mut text, "    longhorn: true");
-            }
-            Some(file) => {
-                push(
-                    &mut text,
-                    &format!(
-                        "Here, write this to {path} with mode 0600 and run {apply}. It keeps the \
-                         settings this server runs on and adds storage.longhorn:"
-                    ),
-                );
-                for line in file.lines() {
-                    push(&mut text, &format!("  {line}"));
-                }
-            }
-        }
-        push(&mut text, "");
+        push_longhorn(&mut text, unprepared);
     }
     let layout = i.distribution.distribution().layout();
     push(&mut text, "When the node is Ready, here:");
@@ -369,6 +336,44 @@ fn instructions(i: &Instructions<'_>) -> String {
         );
     }
     text
+}
+
+/// How to turn on `storage.longhorn` on this server, so it is prepared for a second node.
+fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
+    let path = unprepared.path.display();
+    let apply = if unprepared.path == Path::new(load::DEFAULT_CONFIG) {
+        "zeatend apply".to_owned()
+    } else {
+        format!("zeatend apply --config {path}")
+    };
+    push(
+        text,
+        "With a second node, the Zeabur catalog recommends Longhorn, which needs every node \
+         prepared.",
+    );
+    match &unprepared.file {
+        None => {
+            push(
+                text,
+                &format!("Here, add these lines to {path} and run {apply}:"),
+            );
+            push(text, "  storage:");
+            push(text, "    longhorn: true");
+        }
+        Some(file) => {
+            push(
+                text,
+                &format!(
+                    "Here, write this to {path} with mode 0600 and run {apply}. It keeps the \
+                     settings this server runs on and adds storage.longhorn:"
+                ),
+            );
+            for line in file.lines() {
+                push(text, &format!("  {line}"));
+            }
+        }
+    }
+    push(text, "");
 }
 
 /// `30m`, `1h` or `1h30m`.
