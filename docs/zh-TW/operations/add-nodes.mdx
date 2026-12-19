@@ -36,6 +36,19 @@ description: 用管線把 zeatend node add 的設定送到新伺服器，在那�
 <Steps>
 <Step>
 
+### 在新伺服器安裝相同版本的 Zeatend
+
+在原本的伺服器檢查版本：
+
+```sh
+zeatend --version
+```
+
+在新伺服器執行[下載 Zeatend](../get-started/install.mdx#下載-zeatend) 的下載指令，並把第一行改成這個版本，例如 `version=v0.2.0`。
+
+</Step>
+<Step>
+
 ### 把加入設定送到新伺服器
 
 在一台能用 SSH 連到兩台伺服器的電腦上執行：
@@ -67,19 +80,6 @@ When the node is Ready, here:
 設定檔會開啟 `storage.longhorn`：加入新節點後叢集就有多個節點，Zeabur 型錄這時會推薦 [Longhorn](../reference/configuration.mdx#longhorn)。如果這台伺服器的設定檔沒有開啟它，`node add` 也會請你在這台開啟並執行 `zeatend apply`，讓這台也準備好。
 
 新增伺服器時拿到的則是叢集的伺服器權杖，永不過期，能用來加入伺服器與工作節點。由於每台伺服器都會執行 API 伺服器並部署內附元件，設定檔也會複製這台伺服器的 `disable` 清單與 `apiServer` 設定。不要把設定檔貼到聊天室或工單。
-
-</Step>
-<Step>
-
-### 在新伺服器安裝相同版本的 Zeatend
-
-在原本的伺服器檢查版本：
-
-```sh
-zeatend --version
-```
-
-在新伺服器執行[下載 Zeatend](../get-started/install.mdx#下載-zeatend) 的下載指令，並把第一行改成這個版本，例如 `version=v0.2.0`。
 
 </Step>
 <Step>

@@ -36,6 +36,19 @@ description: 用管道把 zeatend node add 的配置发送到新服务器，在�
 <Steps>
 <Step>
 
+### 在新服务器上安装相同版本的 Zeatend
+
+在服务器节点上检查版本：
+
+```sh
+zeatend --version
+```
+
+在新服务器上，运行[下载 Zeatend](../get-started/install.mdx#下载-zeatend) 中的下载命令，将第一行改为查到的版本，例如 `version=v0.2.0`。
+
+</Step>
+<Step>
+
 ### 把加入配置发送到新服务器
 
 在一台能通过 SSH 连接两台服务器的电脑上运行：
@@ -67,19 +80,6 @@ When the node is Ready, here:
 配置会开启 `storage.longhorn`：加入新节点后集群就有多个节点，Zeabur 目录这时会推荐 [Longhorn](../reference/configuration.mdx#longhorn)。如果当前服务器的配置没有开启它，`node add` 还会让你在这台开启并运行 `zeatend apply`，让这台也准备好。
 
 添加服务器节点时获取的是集群的服务器令牌，没有有效期，能用于加入服务器节点和工作节点。由于每台服务器节点都会运行 API 服务器并部署内置组件，配置还会复制当前服务器的 `disable` 列表和 `apiServer` 设置。不要将配置文件放到聊天或工单中。
-
-</Step>
-<Step>
-
-### 在新服务器上安装相同版本的 Zeatend
-
-在服务器节点上检查版本：
-
-```sh
-zeatend --version
-```
-
-在新服务器上，运行[下载 Zeatend](../get-started/install.mdx#下载-zeatend) 中的下载命令，将第一行改为查到的版本，例如 `version=v0.2.0`。
 
 </Step>
 <Step>
