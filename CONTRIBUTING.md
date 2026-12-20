@@ -46,7 +46,7 @@ A pull request titled `feat`, `fix` or `perf`, or marked breaking with `!`, adds
 
 ## Typed JSON
 
-A known shape, such as a Kubernetes object, the installer's configuration or a journal entry, is a typed
+A known shape, such as a Kubernetes object, a join configuration or a journal entry, is a typed
 struct (`k8s_openapi` or `#[derive(Deserialize)]`), not a `serde_json::Value`. `clippy.toml` refuses
 the `Value` accessors `get`, `get_mut`, `pointer`, `pointer_mut`, `as_object_mut` and
 `as_array_mut`. Code that must hold data of any shape puts

@@ -417,7 +417,7 @@ pub enum Finding {
         /// The systemd unit that runs it.
         unit: &'static str,
     },
-    /// zeatend, or the zeabur-installer it takes over from, recorded the install.
+    /// Zeatend recorded the install.
     #[serde(rename = "record.ok")]
     RecordOk {
         /// The tool that wrote the record, such as `zeatend 0.1.0`.

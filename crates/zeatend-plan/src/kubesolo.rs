@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::cluster::{APPARMOR_PROFILE, Distribution, HostFile, INOTIFY_SYSCTL_FILE, PortUse};
 use crate::config::Role;
-use crate::installer::{self, KUBESOLO_WEBHOOK_SCRIPT};
 use crate::tuning::HostTuning;
 use crate::uninstall::{Remove, parent};
 use crate::{PlanError, ports};
@@ -59,13 +58,6 @@ pub struct Options {
     pub api_server: crate::authentication::ApiServer,
     /// The host's memory settings; the unit sets their `GOMEMLIMIT`.
     pub tuning: HostTuning,
-    /// The unit runs zeabur-installer's webhook script after each start, as the installer's unit
-    /// did.
-    ///
-    /// The installer adds helm-controller to `KubeSolo`. `KubeSolo`'s webhook adds the node to a
-    /// new Job's `nodeSelector`, so helm-controller finds its install Job changed and no chart
-    /// installs. The script takes Jobs out of the webhook's rules.
-    pub installer_webhook: bool,
 }
 
 const HEADER: &str = "# Written by zeatend; `zeatend apply` writes it again.\n";
@@ -120,7 +112,7 @@ pub struct ApiServer {
     pub authentication_config_file: Option<String>,
 }
 
-/// What `KubeSolo`, zeatend and zeabur-installer leave on the host for `uninstall` to remove.
+/// What `KubeSolo` and zeatend leave on the host for `uninstall` to remove.
 /// zeatend installs `KubeSolo` without its installer, so this is all of it.
 #[must_use]
 pub fn footprint() -> Vec<Remove> {
@@ -136,11 +128,8 @@ pub fn footprint() -> Vec<Remove> {
         KUBECONFIG,
         APPARMOR_PROFILE,
         INOTIFY_SYSCTL_FILE,
-        installer::KUBESOLO_STATE_DIR,
-        installer::KUBESOLO_KUBECONFIG,
-        KUBESOLO_WEBHOOK_SCRIPT,
     ];
-    let dirs = [CONFIG_FILE, KUBECONFIG, installer::KUBESOLO_KUBECONFIG];
+    let dirs = [CONFIG_FILE, KUBECONFIG];
     trees
         .map(|path| Remove::Tree(path.to_owned()))
         .into_iter()
@@ -188,25 +177,16 @@ pub fn host_files(options: &Options) -> Result<Vec<HostFile>, PlanError> {
 }
 
 /// The unit of `KubeSolo`'s own installer, without its environment file, with the
-/// `GOMEMLIMIT` of the tuning and the installer's webhook script when the host has it.
+/// tuned `GOMEMLIMIT`.
 fn unit(options: &Options) -> String {
-    let mut unit = UNIT_TEXT.replacen(
+    UNIT_TEXT.replacen(
         "ExecStart=",
         &format!(
             "{}ExecStart=",
             options.tuning.environment().unwrap_or_default()
         ),
         1,
-    );
-    if options.installer_webhook {
-        // `-`: a failed script does not stop KubeSolo.
-        unit = unit.replacen(
-            "KillMode=",
-            &format!("ExecStartPost=-{KUBESOLO_WEBHOOK_SCRIPT}\nKillMode="),
-            1,
-        );
-    }
-    unit
+    )
 }
 
 const UNIT_TEXT: &str = "# Written by zeatend; `zeatend apply` writes it again.
@@ -384,7 +364,6 @@ mod tests {
             tls_san: vec!["solo.example.com".to_owned()],
             api_server: crate::authentication::ApiServer::default(),
             tuning: tuning(),
-            installer_webhook: false,
         })
         .unwrap();
         let config = files.iter().find(|f| f.path == CONFIG_FILE).unwrap();
@@ -403,7 +382,6 @@ mod tests {
             tls_san: Vec::new(),
             api_server: crate::authentication::ApiServer::default(),
             tuning: tuning(),
-            installer_webhook: false,
         })
         .unwrap();
         let value: Map<String, Value> = serde_saphyr::from_str(&bare[0].content).unwrap();
@@ -428,7 +406,6 @@ mod tests {
             tls_san: Vec::new(),
             api_server: crate::authentication::example(),
             tuning: tuning(),
-            installer_webhook: false,
         })
         .unwrap();
         let authentication = format!("{AUTHENTICATION_DIR}/config.yaml");
@@ -444,29 +421,6 @@ mod tests {
             value["kubernetes"]["apiServer"],
             json!({"extraSANs": [], "authenticationConfigFile": authentication})
         );
-    }
-
-    #[test]
-    fn the_unit_keeps_the_webhook_script_of_an_earlier_install() {
-        let unit = |installer_webhook| {
-            host_files(&Options {
-                node_name: "solo".to_owned(),
-                node_ip: None,
-                tls_san: Vec::new(),
-                api_server: crate::authentication::ApiServer::default(),
-                tuning: tuning(),
-                installer_webhook,
-            })
-            .unwrap()
-            .into_iter()
-            .find(|f| f.path == UNIT_FILE)
-            .unwrap()
-            .content
-        };
-        assert!(!unit(false).contains("ExecStartPost"));
-        assert!(unit(true).contains(
-            "\nExecStartPost=-/usr/local/libexec/zeabur-kubesolo-webhook\nKillMode=process\n"
-        ));
     }
 
     #[test]

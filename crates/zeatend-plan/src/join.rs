@@ -494,7 +494,6 @@ mod tests {
                 inotify_max_user_watches: 0,
                 service_family: None,
                 k3s_own_network: false,
-                installer_webhook: false,
                 longhorn: None,
                 registry_files: Vec::new(),
                 registry_passwords: std::collections::BTreeMap::new(),

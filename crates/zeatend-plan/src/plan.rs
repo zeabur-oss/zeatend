@@ -67,10 +67,6 @@ pub struct Facts {
     /// network plugin of its own, which zeatend keeps. See [`crate::k3s::runs_own_network`].
     #[serde(default)]
     pub k3s_own_network: bool,
-    /// The script that zeabur-installer's `KubeSolo` unit runs after each start is on the host.
-    /// See [`crate::kubesolo::Options::installer_webhook`].
-    #[serde(default)]
-    pub installer_webhook: bool,
     /// What the host has of what Longhorn needs; read only when `storage.longhorn` asks for it.
     #[serde(skip)]
     pub longhorn: Option<longhorn::HostState>,
@@ -336,7 +332,6 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
             tls_san: config.host.tls_san.clone(),
             api_server: config.api_server.clone(),
             tuning,
-            installer_webhook: facts.installer_webhook,
         })?;
         (Release::KubeSolo(solo), files)
     };
@@ -524,7 +519,7 @@ pub(crate) fn cluster_plan(
 mod tests {
     use super::*;
     use crate::finding::Topic;
-    use crate::record::{self, Writer};
+    use crate::record;
 
     #[test]
     fn the_release_urls_are_the_downloads_of_the_pinned_release() {
@@ -588,7 +583,6 @@ mod tests {
             inotify_max_user_watches: 0,
             service_family: None,
             k3s_own_network: false,
-            installer_webhook: false,
             longhorn: None,
             registry_files: Vec::new(),
             registry_passwords: BTreeMap::new(),
@@ -666,7 +660,7 @@ mod tests {
     fn a_host_last_applied_by_a_newer_zeatend_is_left_alone() {
         let newer = Facts {
             record: Some(Record {
-                writer: Writer::Zeatend("99.0.0".to_owned()),
+                zeatend_version: "99.0.0".to_owned(),
                 distribution: None,
                 version: None,
             }),
@@ -859,7 +853,7 @@ mod tests {
         assert!(err.to_string().contains("distribution: kubesolo"), "{err}");
         let installed = Facts {
             record: Some(Record {
-                writer: Writer::Zeatend(record::ZEATEND_VERSION.to_owned()),
+                zeatend_version: record::ZEATEND_VERSION.to_owned(),
                 distribution: Some("k3s".to_owned()),
                 version: Some("v1.0.0+k3s1".to_owned()),
             }),

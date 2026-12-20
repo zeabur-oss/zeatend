@@ -878,13 +878,12 @@ impl Rancher {
         )
     }
 
-    /// What zeatend and zeabur-installer leave on every node of this distribution, and on every
+    /// What zeatend leaves on every node of this distribution, and on every
     /// server. Each distribution's `footprint` adds its own files.
     pub(crate) fn footprint(self, role: Role, joined: bool) -> Vec<Remove> {
         let layout = self.distribution().layout();
         let mut paths = vec![
             layout.state_dir.to_owned(),
-            crate::installer::RANCHER_STATE_DIR.to_owned(),
             self.paths().sysctl_file.to_owned(),
             INOTIFY_SYSCTL_FILE.to_owned(),
             format!("{}/config.yaml", layout.config_dir),
@@ -900,11 +899,7 @@ impl Rancher {
             paths.push(self.servicelb_policy_path());
         }
         if joined {
-            paths.extend([
-                self.join_path(),
-                self.paths().join_token_file.to_owned(),
-                crate::installer::join_token_file(self),
-            ]);
+            paths.extend([self.join_path(), self.paths().join_token_file.to_owned()]);
         }
         paths
             .into_iter()
@@ -1156,10 +1151,6 @@ impl Items {
 
 /// The packaged components that the K3s or RKE2 configuration `config` of an earlier install
 /// turns off, for zeatend's `disable`.
-///
-/// zeabur-installer turns off Traefik, metrics-server and K3s's `local-storage`, as the Zeabur
-/// Catalog installs its own; turning them on again would give two of each.
-///
 /// # Errors
 ///
 /// When the configuration does not parse, or turns off a component zeatend cannot name.
@@ -1846,7 +1837,6 @@ mod tests {
                 "{distribution:?}"
             );
         }
-        // What zeabur-installer v0.2.0 writes.
         assert_eq!(
             disabled_components(
                 Distribution::K3s,

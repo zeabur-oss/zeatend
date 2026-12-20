@@ -22,7 +22,6 @@ pub(super) const MESSAGES: Messages = Messages {
     },
     stale,
     doctor_needs_root: "doctor 需要读取集群的文件和凭据，请以 root 身份运行（加上 sudo）",
-    no_config_installer,
     no_config_defaults,
     following_unit,
     started_unit,
@@ -144,10 +143,6 @@ const SCREENS: Screens = Screens {
 };
 
 const DONE: &str = "完成";
-
-fn no_config_installer(config: &str, installer: &str) -> String {
-    format!("找不到配置文件 {config}，改用 zeabur-installer 写入 {installer} 的发行版和主机设置。")
-}
 
 fn no_config_defaults(config: &str) -> String {
     format!("找不到配置文件 {config}，改用默认值：在此主机上安装 K3s。")

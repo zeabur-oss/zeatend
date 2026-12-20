@@ -6,7 +6,6 @@ mod doctor;
 mod failure;
 mod guide;
 mod i18n;
-mod installer;
 mod join;
 mod kubesolo;
 mod load;
@@ -204,6 +203,9 @@ enum InstallError {
     /// The plan of K3s has no `install.sh`.
     #[error("no install.sh for K3s in the plan")]
     NoInstallScript,
+    /// An old installer configuration cannot supply Zeatend's settings.
+    #[error("zeabur-installer configuration at {} is no longer supported. Create a Zeatend configuration at {} or select one with --config before continuing.", .0.display(), load::DEFAULT_CONFIG)]
+    LegacyConfig(PathBuf),
     /// A configuration file that others can read holds a join token.
     #[error("{} holds a join token and others can read it (mode {mode:o}); chmod 0600 {0}", .path.display())]
     SharedToken {
@@ -517,7 +519,7 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
             NodeRole::Server => Role::Server,
         };
         let (document, source) = load::document_or_defaults(config)?;
-        let unprepared = node::unprepared(config, document, source)?;
+        let unprepared = node::unprepared(config, &document, source);
         return node::add(&node::AddOptions {
             role,
             address: address.clone(),
@@ -541,10 +543,6 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
     } = command
         && zeatend_host::systemd::booted()
     {
-        if let Ok((document, _)) = load::document_or_defaults(config) {
-            telemetry::use_config(document.telemetry());
-            telemetry::announce();
-        }
         return unit::apply(config, plan.as_deref(), Via::Cli).await;
     }
     let reviewed = match command {
@@ -565,17 +563,10 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
     if !json {
         telemetry::announce();
     }
-    if !(json && matches!(command, Command::Plan)) {
-        match source {
-            load::Source::File => {}
-            load::Source::Installer => output::note(&(i18n::messages().no_config_installer)(
-                &config.display().to_string(),
-                zeatend_plan::installer::CONFIG_FILE,
-            )),
-            load::Source::Defaults => output::note(&(i18n::messages().no_config_defaults)(
-                &config.display().to_string(),
-            )),
-        }
+    if source == load::Source::Defaults && !(json && matches!(command, Command::Plan)) {
+        output::note(&(i18n::messages().no_config_defaults)(
+            &config.display().to_string(),
+        ));
     }
     match (command, document) {
         (Command::Plan, Document::Join(config)) => join::show_plan(&config, json).await,

@@ -70,13 +70,10 @@ async fn prepare(
     if let Some(unit) = running.first() {
         return Ok(App::follow(lang, no_cjk, unit));
     }
-    let (document, source) = load::document_or_defaults(config)?;
+    let (document, _) = load::document_or_defaults(config)?;
     crate::telemetry::use_config(document.telemetry());
     let Document::Install(install) = document else {
-        let path = match source {
-            load::Source::Installer => zeatend_plan::installer::CONFIG_FILE.to_owned(),
-            load::Source::File | load::Source::Defaults => config.display().to_string(),
-        };
+        let path = config.display().to_string();
         return Err(InstallError::ScreensJoin { lang, path });
     };
     output::err(words.reading_host);

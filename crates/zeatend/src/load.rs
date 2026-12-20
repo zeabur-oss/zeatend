@@ -16,19 +16,28 @@ pub(crate) const DEFAULT_CONFIG: &str = "/etc/zeatend/config.yaml";
 pub(crate) enum Source {
     /// The file `--config` names.
     File,
-    /// zeabur-installer's configuration file, on a host it installed.
-    Installer,
     /// No file: K3s on this host.
     Defaults,
 }
 
-/// Reads the configuration file. Without one, reads zeabur-installer's, else gives the defaults.
-pub(crate) fn document_or_defaults(path: &Path) -> Result<(Document, Source), InstallError> {
-    if path.exists() {
-        return Ok((document(path)?, Source::File));
+const LEGACY_CONFIG: &str = "/etc/zeabur-installer/config.yaml";
+
+/// Do not silently select K3s defaults on a host configured by zeabur-installer.
+pub(crate) fn has_config(path: &Path) -> Result<bool, InstallError> {
+    check_config(path, Path::new(LEGACY_CONFIG))
+}
+
+fn check_config(path: &Path, legacy: &Path) -> Result<bool, InstallError> {
+    let present = path.try_exists().map_err(InstallError::io(path))?;
+    if path == legacy || (!present && legacy.try_exists().map_err(InstallError::io(legacy))?) {
+        return Err(InstallError::LegacyConfig(legacy.to_owned()));
     }
-    if let Some(document) = crate::installer::document()? {
-        return Ok((document, Source::Installer));
+    Ok(present)
+}
+
+pub(crate) fn document_or_defaults(path: &Path) -> Result<(Document, Source), InstallError> {
+    if has_config(path)? {
+        return Ok((document(path)?, Source::File));
     }
     Ok((Document::Install(Config::default()), Source::Defaults))
 }
@@ -43,7 +52,7 @@ pub(crate) fn document(path: &Path) -> Result<Document, InstallError> {
 }
 
 /// Refuses a join configuration that holds its token in a file others can read.
-pub(crate) fn refuse_shared_token(path: &Path, document: &Document) -> Result<(), InstallError> {
+fn refuse_shared_token(path: &Path, document: &Document) -> Result<(), InstallError> {
     if let Document::Join(JoinConfig { join, .. }) = document
         && join.token.is_some()
     {
@@ -66,6 +75,22 @@ mod tests {
     use std::fs::Permissions;
 
     use super::*;
+
+    #[test]
+    fn legacy_config_blocks_defaults_but_not_a_zeatend_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        let legacy = dir.path().join("old.yaml");
+        assert!(!check_config(&path, &legacy).unwrap());
+        fs::write(&legacy, "join: {token: sentinel}").unwrap();
+        let error = check_config(&path, &legacy).unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("old.yaml") && text.contains("config.yaml"));
+        assert!(!text.contains("sentinel"));
+        assert!(check_config(&legacy, &legacy).is_err());
+        fs::write(&path, "{}").unwrap();
+        assert!(check_config(&path, &legacy).unwrap());
+    }
 
     #[test]
     fn a_missing_file_gives_the_defaults() {

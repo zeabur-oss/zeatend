@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::record::{Record, Writer};
+use crate::record::Record;
 
 /// A value on the host: what the plan found, and what applying the plan leaves.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,18 +34,16 @@ pub struct RecordState {
     pub written_by: String,
     /// The distribution's id.
     pub distribution: Option<String>,
-    /// The release. It is empty for an installer record: the host reads that release from the
-    /// installed binary, and the release precondition already covers it.
+    /// The recorded release.
     pub version: Option<String>,
 }
 
 impl From<&Record> for RecordState {
     fn from(record: &Record) -> Self {
-        let own = matches!(record.writer, Writer::Zeatend(_));
         Self {
-            written_by: record.writer.to_string(),
+            written_by: format!("zeatend {}", record.zeatend_version),
             distribution: record.distribution.clone(),
-            version: record.version.clone().filter(|_| own),
+            version: record.version.clone(),
         }
     }
 }
@@ -199,19 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn an_installer_record_does_not_carry_the_release_of_the_binary() {
-        let record = |version: &str| Record {
-            writer: Writer::Installer(Some("0.9.0".to_owned())),
-            distribution: Some("k3s".to_owned()),
-            version: Some(version.to_owned()),
-        };
-        assert_eq!(
-            RecordState::from(&record("v1.36.5+k3s1")),
-            RecordState::from(&record("v1.37.2+k3s1"))
-        );
-    }
-
-    #[test]
     fn an_unchanged_host_or_one_the_plan_left_applies() {
         let reviewed = reviewed();
         assert_eq!(reviewed.check(&reviewed), Ok(()));
@@ -274,7 +259,7 @@ mod tests {
         let reviewed = reviewed();
         let mut now = reviewed.clone();
         now.record.found = Some(RecordState {
-            written_by: "zeabur-installer".to_owned(),
+            written_by: "zeatend 0.0.1".to_owned(),
             distribution: Some("k3s".to_owned()),
             version: None,
         });

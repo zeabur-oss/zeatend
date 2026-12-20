@@ -54,6 +54,7 @@ impl From<&InstallError> for Failure {
         use InstallError as E;
         let (kind, next): (Kind, &[&str]) = match error {
             E::Host(HostError::Download { .. }) => (Kind::Unreachable, &[]),
+            E::LegacyConfig(..) => (Kind::NeedsInput, &["zeatend guide install"]),
             E::NoTerminal => (Kind::NeedsInput, &["zeatend guide uninstall"]),
             E::Plan(PlanError::NoJoinToken) => (Kind::NeedsInput, &["zeatend guide join"]),
             E::NoInternalIp(_) => (Kind::NeedsInput, &["zeatend guide add-node"]),
