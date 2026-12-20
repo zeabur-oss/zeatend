@@ -35,6 +35,11 @@ pub enum PlanError {
     /// A join configuration without `token` and `tokenFile`; the person has to supply one.
     #[error("join: set tokenFile (a file, mode 0600, holding the join token) or token")]
     NoJoinToken,
+    /// A join token must identify the cluster CA.
+    #[error(
+        "join token: expected K10<64 hexadecimal digits>::<credentials>. Use the full token with the cluster CA hash from zeatend node add for this role."
+    )]
+    MissingCaHash,
     /// The install record was written by a newer zeatend.
     #[error(
         "this host was installed with zeatend {recorded}, which is newer than this one ({own}). \

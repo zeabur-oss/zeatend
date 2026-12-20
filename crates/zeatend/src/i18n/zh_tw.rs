@@ -297,8 +297,7 @@ const fn topic(topic: Topic) -> &'static str {
         | Topic::Release
         | Topic::Server
         | Topic::Firewall
-        | Topic::HighAvailability
-        | Topic::JoinToken => super::en::topic(topic),
+        | Topic::HighAvailability => super::en::topic(topic),
     }
 }
 
@@ -577,8 +576,7 @@ fn finding(finding: &Finding) -> String {
         | Finding::JoinPorts { .. }
         | Finding::UdpUnchecked { .. }
         | Finding::ServersHa
-        | Finding::LocalStorage
-        | Finding::TokenUnpinned => super::en::finding(finding),
+        | Finding::LocalStorage => super::en::finding(finding),
     }
 }
 

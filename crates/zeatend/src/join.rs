@@ -17,7 +17,6 @@ use zeatend_plan::precondition::Preconditions;
 use zeatend_plan::record::Record;
 use zeatend_plan::steps::Step;
 use zeatend_plan::telemetry::Action;
-use zeatend_plan::token::JoinToken;
 
 use crate::apply::{self, ClusterInstall};
 use crate::{InstallError, output, render, telemetry};
@@ -39,7 +38,7 @@ fn token(config: &JoinConfig) -> Result<String, InstallError> {
 }
 
 /// Reads the host and the way to the server.
-async fn read_facts(config: &JoinConfig, token: &str) -> Result<JoinFacts, InstallError> {
+async fn read_facts(config: &JoinConfig) -> Result<JoinFacts, InstallError> {
     let distribution = config.rancher()?;
     let (host, port) = config::server_address(&config.join.server, distribution.join_port())?;
     let rtt_us = network::connect_times(&host, port, RTT_SAMPLES).await;
@@ -71,7 +70,6 @@ async fn read_facts(config: &JoinConfig, token: &str) -> Result<JoinFacts, Insta
         facts,
         rtt_us,
         ports,
-        token_pinned: JoinToken::parse(token).is_ok_and(|t| t.pins_ca()),
         unit_running: systemd::is_active(unit).await,
     })
 }
@@ -109,7 +107,7 @@ struct Report<'a> {
 /// Keep independent findings even when no executable plan can be built.
 async fn checked_plan(config: &JoinConfig, json: bool) -> Result<(JoinPlan, String), InstallError> {
     let token = token(config)?;
-    let facts = read_facts(config, &token).await?;
+    let facts = read_facts(config).await?;
     let (membership, mut checks) = preflight::run(config, &facts, &token).await;
     let made = make_plan(config, &facts).await;
     let host_count = checks.len();
@@ -327,5 +325,10 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(token(&config).unwrap(), token_text);
+        std::fs::write(&path, "abcdef.0123456789abcdef").unwrap();
+        assert!(matches!(
+            token(&config),
+            Err(InstallError::Plan(PlanError::MissingCaHash))
+        ));
     }
 }

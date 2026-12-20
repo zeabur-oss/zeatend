@@ -54,7 +54,7 @@ pub(super) fn describe(check: &Check) -> ResultLine {
             "Use a clean host or verify the existing cluster before uninstalling anything."
         }
         Topic::NetworkInterface => "Choose an interface with a reachable node address.",
-        Topic::JoinToken | Topic::Release => REFRESH,
+        Topic::Release => REFRESH,
         Topic::Storage => "Review the storage requirements before adding workloads.",
         Topic::Iptables => "Check iptables-save and the host firewall rules.",
         Topic::Localhost => "Add an IPv4 loopback entry for localhost.",
@@ -336,7 +336,7 @@ mod tests {
     fn only_the_same_unfinished_join_can_resume_before_credentials_exist() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
-        let mut config = JoinConfig::parse("distribution: k3s\njoin: {server: 'https://example.org:6443', role: server, token: example}").unwrap();
+        let mut config = JoinConfig::parse("distribution: k3s\njoin: {server: 'https://example.org:6443', role: server, tokenFile: /etc/zeatend/join-token}").unwrap();
         let layout = config.distribution.layout();
         let at = |path: &str| root.join(path.trim_start_matches('/'));
         std::fs::create_dir_all(at(layout.data_dir)).unwrap();
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn role_and_release_blockers_are_reported_together() {
-        let mut config = JoinConfig::parse("distribution: k3s\njoin: {server: 'https://example.org:6443', role: server, token: example}").unwrap();
+        let mut config = JoinConfig::parse("distribution: k3s\njoin: {server: 'https://example.org:6443', role: server, tokenFile: /etc/zeatend/join-token}").unwrap();
         config.join.cluster = Some(JoinCluster {
             distribution: Distribution::K3s,
             version: "v1.32.0+k3s1".into(),

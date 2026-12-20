@@ -57,8 +57,6 @@ pub struct JoinFacts {
     pub rtt_us: Vec<u64>,
     /// Each port of `server_ports` and whether a TCP connection to it succeeded.
     pub ports: Vec<(u16, bool)>,
-    /// The token carries the cluster CA's hash, so the node checks whom it joins.
-    pub token_pinned: bool,
     /// The node's unit (`k3s-agent`, `rke2-server`, …) is running: the node joined already and
     /// holds its own ports.
     pub unit_running: bool,
@@ -261,7 +259,7 @@ fn ports(
 pub fn advice(distribution: Rancher, role: Role) -> Vec<Finding> {
     let mut all = vec![Finding::SameRegion];
     all.extend(
-        standing_findings(distribution, role, true)
+        standing_findings(distribution, role)
             .into_iter()
             .filter(|f| !matches!(f, Finding::UdpUnchecked { .. })),
     );
@@ -269,8 +267,8 @@ pub fn advice(distribution: Rancher, role: Role) -> Vec<Finding> {
 }
 
 /// What every join is told: the ports, UDP, high availability for servers, where volumes live on
-/// K3s, and an unpinned token.
-fn standing_findings(distribution: Rancher, role: Role, token_pinned: bool) -> Vec<Finding> {
+/// K3s.
+fn standing_findings(distribution: Rancher, role: Role) -> Vec<Finding> {
     let mut findings = vec![
         Finding::JoinPorts { distribution },
         Finding::UdpUnchecked {
@@ -283,9 +281,6 @@ fn standing_findings(distribution: Rancher, role: Role, token_pinned: bool) -> V
     // RKE2 has no storage class until the Zeabur Catalog installs one.
     if distribution == Rancher::K3s {
         findings.push(Finding::LocalStorage);
-    }
-    if !token_pinned {
-        findings.push(Finding::TokenUnpinned);
     }
     findings
 }
@@ -462,11 +457,7 @@ fn connection(
     }
 
     let ports = ports(distribution, join.role, &facts.ports, host, findings);
-    findings.extend(standing_findings(
-        distribution,
-        join.role,
-        facts.token_pinned,
-    ));
+    findings.extend(standing_findings(distribution, join.role));
 
     (rtt, ports)
 }
@@ -510,7 +501,6 @@ mod tests {
             },
             rtt_us: rtt_us.to_vec(),
             ports: vec![(9345, true), (6443, true), (10250, false)],
-            token_pinned: true,
             unit_running: false,
         }
     }
@@ -707,15 +697,13 @@ mod tests {
             port: 9345
         }));
 
-        let mut f = facts(&[20_000; 5]);
-        f.token_pinned = false;
+        let f = facts(&[20_000; 5]);
         let p = plan(&c, &f).unwrap();
         assert!(findings(&p).contains(&&Finding::ServerFar {
             median_us: 20_000,
             samples: 5,
             port: 9345
         }));
-        assert!(findings(&p).contains(&&Finding::TokenUnpinned));
 
         let p = plan(&c, &facts(&[])).unwrap();
         let failed: Vec<&Finding> = p

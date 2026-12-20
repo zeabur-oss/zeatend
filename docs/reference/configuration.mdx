@@ -101,6 +101,8 @@ join:
   tokenFile: /etc/zeatend/join-token
 ```
 
+Both `join.token` and `join.tokenFile` require a full token in the form `K10<ca-hash>::<credentials>`. The cluster CA hash must contain 64 hexadecimal digits. Short tokens fail even on a node that has already joined.
+
 | Key | Meaning |
 | --- | --- |
 | `distribution` | `k3s` or `rke2`, the cluster's distribution. |
