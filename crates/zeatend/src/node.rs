@@ -42,9 +42,15 @@ pub(crate) struct AddOptions {
 pub(crate) struct Unprepared {
     /// The file `zeatend apply` reads.
     path: PathBuf,
-    /// The whole file to write when there is none: the settings this server runs on, with
-    /// `storage.longhorn`. `None` when the file exists.
-    file: Option<String>,
+    file: LonghornFile,
+}
+
+#[derive(Debug, Clone)]
+enum LonghornFile {
+    Existing,
+    Create(String),
+    // The installer's inline token must never reach the instructions on stderr.
+    Manual,
 }
 
 /// What this server needs for `storage.longhorn`; `None` when its configuration turns it on.
@@ -62,8 +68,11 @@ pub(crate) fn unprepared(
     }
     storage.longhorn = true;
     let file = match source {
-        Source::File => None,
-        Source::Installer | Source::Defaults => Some(yaml(&document)?),
+        Source::File => LonghornFile::Existing,
+        _ if matches!(&document, Document::Join(config) if config.join.token.is_some()) => {
+            LonghornFile::Manual
+        }
+        Source::Installer | Source::Defaults => LonghornFile::Create(yaml(&document)?),
     };
     Ok(Some(Unprepared {
         path: path.to_path_buf(),
@@ -388,7 +397,17 @@ fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
          prepared.",
     );
     match &unprepared.file {
-        None => {
+        LonghornFile::Existing | LonghornFile::Manual => {
+            if matches!(unprepared.file, LonghornFile::Manual) {
+                push(
+                    text,
+                    &format!(
+                        "Create {path} with mode 0600. Preserve this server's settings, \
+                         including the private join section from {}. The token is hidden.",
+                        zeatend_plan::installer::CONFIG_FILE
+                    ),
+                );
+            }
             push(
                 text,
                 &format!("Here, add these lines to {path} and run {apply}:"),
@@ -396,7 +415,7 @@ fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
             push(text, "  storage:");
             push(text, "    longhorn: true");
         }
-        Some(file) => {
+        LonghornFile::Create(file) => {
             push(
                 text,
                 &format!(
@@ -566,6 +585,13 @@ mod tests {
     /// agent's transcript shows, names the bootstrap token by its id alone.
     #[test]
     fn the_instructions_never_hold_the_token() {
+        let document = zeatend_plan::installer::document(&format!(
+            "join:\n  server: https://10.0.1.11:6443\n  role: server\n  token: K10{HASH}::server:fedcba9876543210\n"
+        ))
+        .unwrap();
+        let server = unprepared(Path::new(load::DEFAULT_CONFIG), document, Source::Installer)
+            .unwrap()
+            .unwrap();
         for (role, token) in [
             (Role::Worker, worker_token()),
             (
@@ -583,12 +609,15 @@ mod tests {
                 node_names: &["vps-1"],
                 disable: &[],
                 api_server: &ApiServer::default(),
-                unprepared: None,
+                unprepared: Some(&server),
                 ttl: Duration::from_hours(1),
                 address: None,
             };
             let text = instructions(&i);
             assert!(!text.contains("0123456789abcdef"), "{text}");
+            assert!(!text.contains("fedcba9876543210"), "{text}");
+            assert!(text.contains(zeatend_plan::installer::CONFIG_FILE));
+            assert!(text.contains("longhorn: true"));
             assert!(config(&i).unwrap().contains(token.text()));
         }
     }
@@ -743,7 +772,9 @@ mod tests {
         let unprepared = unprepared(Path::new(load::DEFAULT_CONFIG), document, Source::Installer)
             .unwrap()
             .unwrap();
-        let file = unprepared.file.as_deref().unwrap();
+        let LonghornFile::Create(file) = &unprepared.file else {
+            panic!("expected a new configuration");
+        };
         let Document::Install(config) = Document::parse(file).unwrap() else {
             panic!("an install: {file}");
         };
@@ -752,6 +783,18 @@ mod tests {
         assert_eq!(config.host.node_name.as_deref(), Some("vps-1"));
         assert!(config.storage.longhorn);
         assert!(longhorn_text(&unprepared).contains("write this to /etc/zeatend/config.yaml"),);
+    }
+
+    #[test]
+    fn an_installer_token_file_stays_in_the_longhorn_instructions() {
+        let document = zeatend_plan::installer::document(
+            "join:\n  server: https://10.0.1.11:6443\n  role: server\n  tokenFile: /etc/zeatend/join-token\n",
+        )
+        .unwrap();
+        let server = unprepared(Path::new(load::DEFAULT_CONFIG), document, Source::Installer)
+            .unwrap()
+            .unwrap();
+        assert!(longhorn_text(&server).contains("/etc/zeatend/join-token"));
     }
 
     #[test]
