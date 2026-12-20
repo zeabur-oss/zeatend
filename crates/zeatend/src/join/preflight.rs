@@ -40,6 +40,9 @@ fn line(name: Topic, status: Status, detail: impl Into<String>, fix: &'static st
 
 pub(super) fn describe(check: &Check) -> ResultLine {
     let fix = match check.name {
+        Topic::Service if matches!(check.finding, Finding::ServiceEnvironmentReplaced { .. }) => {
+            "Use a separate EnvironmentFile in a systemd drop-in before applying."
+        }
         Topic::Root => "Run zeatend as root.",
         Topic::Systemd => "Use a host booted with systemd.",
         Topic::Swap => "Disable swap on the joining host.",

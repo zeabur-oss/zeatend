@@ -469,6 +469,7 @@ fn finding(finding: &Finding) -> String {
         Finding::MirrorNo { endpoint, reason } => format!(
             "無法連線到鏡像站 {endpoint}（{reason}），映像檔會改從下一個鏡像站或映像檔倉庫本身下載"
         ),
+        Finding::ServiceEnvironmentReplaced { path } => format!("K3s 安裝程式會覆寫 {path}。套用前，請將 etcd 快照憑證等設定移至獨立檔案，再透過 systemd drop-in 的 EnvironmentFile 載入。"),
         Finding::ServiceRunning { unit } => format!("{unit} 正在執行"),
         Finding::ServiceDisabled { unit } => format!("{unit} 未設定為開機時自動啟動。請執行 sudo systemctl enable {unit}。"),
         Finding::ServiceStopped { unit } => format!(

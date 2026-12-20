@@ -42,6 +42,17 @@ The warning names the smallest [memory preset](../reference/configuration.mdx#me
 
 Each Zeatend release pins a release of K3s, RKE2 and KubeSolo and checks their downloads against digests built into it. To upgrade Kubernetes, install a newer Zeatend and run `apply` again.
 
+Before you run `apply`, check for a warning about `/etc/systemd/system/k3s.service.env`. The K3s installer rewrites this file. Scheduled etcd snapshot uploads can lose their credentials even when the server starts successfully.
+
+Keep the settings you need in `/etc/rancher/k3s/snapshots.env` (owner `root:root`, mode `0600`). Create `/etc/systemd/system/k3s.service.d/90-snapshots.conf` with these lines:
+
+```ini
+[Service]
+EnvironmentFile=/etc/rancher/k3s/snapshots.env
+```
+
+Run `sudo systemctl daemon-reload` before the upgrade. After K3s restarts, verify that the next scheduled snapshot reaches the bucket.
+
 <Steps>
 <Step>
 

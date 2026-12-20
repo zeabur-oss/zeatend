@@ -87,6 +87,12 @@ async fn make_plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, I
         &Record::new(distribution.into(), &plan.cluster.version),
     )
     .await?;
+    apply::planned_release(
+        &plan.cluster,
+        plan.unit,
+        plan.preconditions.release.found.as_deref(),
+        &mut plan.findings,
+    );
     Ok(plan)
 }
 
