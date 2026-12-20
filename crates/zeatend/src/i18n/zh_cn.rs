@@ -472,6 +472,7 @@ fn finding(finding: &Finding) -> String {
                 "无法连接到镜像源 {endpoint}（{reason}），镜像会改从下一个镜像源或镜像仓库本身拉取"
             )
         }
+        Finding::ServiceEnvironmentReplaced { path } => format!("K3s 安装程序会覆盖 {path}。应用前，请将 etcd 快照凭据等设置移至独立文件，再通过 systemd drop-in 的 EnvironmentFile 加载。"),
         Finding::ServiceRunning { unit } => format!("{unit} 正在运行"),
         Finding::ServiceDisabled { unit } => format!("{unit} 未设置为开机自动启动。请运行 sudo systemctl enable {unit}。"),
         Finding::ServiceStopped { unit } => format!(

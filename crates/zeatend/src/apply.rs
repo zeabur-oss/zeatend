@@ -14,7 +14,7 @@ use zeatend_plan::cluster::{
     self, APPARMOR_PROFILE, Addon, Distribution, HelmChart, HostFile, ObjectList, Rancher,
 };
 use zeatend_plan::config::{Component, Config, Role};
-use zeatend_plan::finding::{Finding, Status};
+use zeatend_plan::finding::{Check, Finding, Status};
 use zeatend_plan::longhorn::Prep;
 use zeatend_plan::plan::{self, ClusterPlan, Plan, Release};
 use zeatend_plan::precondition::{Change, Preconditions, RecordState};
@@ -318,35 +318,6 @@ pub(crate) async fn install_plan(config: &Config) -> Result<Plan, InstallError> 
         facts.kubernetes = running_kubernetes(&admin_kubectl(config.distribution)).await;
     }
     let mut plan = plan::plan(config, &facts)?;
-    if let Some(changes) = &plan.changes {
-        let (pending, outdated) = match &plan.release {
-            Release::Cluster(cluster) => {
-                let mut pending = pending(&ClusterInstall {
-                    cluster,
-                    files: &plan.host_files,
-                    removed: &plan.removed_files,
-                    server: true,
-                })
-                .await?;
-                // A new release is shown as such, not as its binary.
-                if changes.version.is_some() {
-                    pending.retain(|path| path != layout.binary);
-                }
-                (pending, false)
-            }
-            Release::KubeSolo(solo) => (
-                changed_files(plan.host_files.iter())
-                    .into_iter()
-                    .chain(plan.removed_files.iter().cloned())
-                    .collect(),
-                binary_outdated(Path::new(layout.binary), &solo.version).await,
-            ),
-        };
-        if let Some(changes) = &mut plan.changes {
-            changes.set_host_files(pending);
-            changes.restart |= outdated || restart_owed(layout.state_dir);
-        }
-    }
     plan.preconditions = preconditions(
         &written_files(&plan.host_files, plan.longhorn.as_ref()),
         &plan.removed_files,
@@ -355,6 +326,24 @@ pub(crate) async fn install_plan(config: &Config) -> Result<Plan, InstallError> 
         &Record::new(plan.distribution, plan.release.version()),
     )
     .await?;
+    let installed = plan.preconditions.release.found.as_deref();
+    let release = match &plan.release {
+        Release::Cluster(cluster) => {
+            planned_release(cluster, layout.server_unit, installed, &mut plan.findings)
+        }
+        Release::KubeSolo(_) => None,
+    };
+    if let Some(changes) = &mut plan.changes {
+        let mut pending = changed_files(plan.host_files.iter());
+        pending.extend(plan.removed_files.iter().cloned());
+        // A new release is shown as such, not as its binary.
+        pending.extend(release.filter(|path| changes.version.is_none() || path != layout.binary));
+        changes.set_host_files(pending);
+        if let Release::KubeSolo(solo) = &plan.release {
+            changes.restart |= installed != Some(solo.version.as_str());
+        }
+        changes.restart |= restart_owed(layout.state_dir);
+    }
     if let Release::KubeSolo(_) = plan.release {
         crate::kubesolo::add_kubeconfig(&mut plan)?;
     }
@@ -582,11 +571,11 @@ pub(crate) async fn installed_release(path: &Path) -> Option<String> {
 
 /// What `install_release` would install: the binary when it is not the planned release, or the
 /// K3s unit when it is missing.
-async fn release_pending(cluster: &ClusterPlan, unit: &str) -> Option<String> {
+fn release_pending(cluster: &ClusterPlan, unit: &str, installed: Option<&str>) -> Option<String> {
     let binary = Path::new(cluster.distribution.distribution().layout().binary);
     // `install.sh` writes the K3s unit; RKE2's comes in its tarball.
     let unit_file = format!("/etc/systemd/system/{unit}.service");
-    if installed_release(binary).await.as_deref() != Some(cluster.version.as_str()) {
+    if installed != Some(cluster.version.as_str()) {
         Some(binary.display().to_string())
     } else if cluster.distribution == Rancher::K3s && !Path::new(&unit_file).exists() {
         Some(unit_file)
@@ -661,15 +650,32 @@ impl ClusterInstall<'_> {
     }
 }
 
-/// The paths `install_cluster` would write; a running cluster restarts when there is one.
-async fn pending(install: &ClusterInstall<'_>) -> Result<Vec<String>, InstallError> {
-    let mut paths = changed_files(install.files.iter());
-    paths.extend(install.removed.iter().cloned());
-    paths.extend(release_pending(install.cluster, install.unit()).await);
-    Ok(paths)
+/// Check for installer side effects only when the plan would run the installer.
+pub(crate) fn planned_release(
+    cluster: &ClusterPlan,
+    unit: &str,
+    installed: Option<&str>,
+    findings: &mut Vec<Check>,
+) -> Option<String> {
+    let pending = release_pending(cluster, unit, installed)?;
+    if cluster.distribution == Rancher::K3s {
+        findings.extend(environment_warning(Path::new("/etc/systemd/system"), unit));
+    }
+    Some(pending)
 }
 
-/// Installs K3s or RKE2 and starts it, or restarts it when `pending` finds a change, in the
+fn environment_warning(dir: &Path, unit: &str) -> Option<Check> {
+    let path = dir.join(format!("{unit}.service.env"));
+    let metadata = fs::metadata(&path).ok()?;
+    (metadata.is_file() && metadata.len() > 0).then(|| {
+        Finding::ServiceEnvironmentReplaced {
+            path: path.display().to_string(),
+        }
+        .into()
+    })
+}
+
+/// Installs K3s or RKE2 and starts it, or restarts it when files change, in the
 /// steps from [`Step::Download`] to [`Step::StartService`]. Returns whether it started or
 /// restarted the unit.
 pub(crate) async fn install_cluster(
@@ -679,7 +685,8 @@ pub(crate) async fn install_cluster(
     let cluster = install.cluster;
     let distribution = cluster.distribution;
     let unit = install.unit();
-    let release = release_pending(cluster, unit).await.is_some();
+    let installed = installed_release(Path::new(distribution.distribution().layout().binary)).await;
+    let release = release_pending(cluster, unit, installed.as_deref()).is_some();
 
     steps.start(Step::Download)?;
     output::note(&format!(
@@ -945,6 +952,26 @@ mod tests {
         assert!(
             refused.to_string().contains("zeatend plan --output json"),
             "{refused}"
+        );
+    }
+
+    #[test]
+    fn warn_only_about_the_nonempty_installer_file_without_disclosing_its_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("k3s.service.env");
+        let warning = || environment_warning(dir.path(), "k3s");
+        fs::write(dir.path().join("snapshots.env"), "PRIVATE=sentinel").unwrap();
+        assert_eq!(warning(), None);
+        fs::write(&path, "").unwrap();
+        assert_eq!(warning(), None);
+        fs::write(&path, "PRIVATE=sentinel").unwrap();
+        assert_eq!(environment_warning(dir.path(), "k3s-agent"), None);
+        assert_eq!(
+            serde_json::to_value(warning()).unwrap(),
+            serde_json::json!({
+                "name": "service", "status": "warn",
+                "code": "service.environmentReplaced", "path": path
+            })
         );
     }
 

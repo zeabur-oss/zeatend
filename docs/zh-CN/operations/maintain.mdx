@@ -42,6 +42,17 @@ warn GOMEMLIMIT         GOMEMLIMIT 限制了 heap 的增长：k3s server 的存�
 
 每个 Zeatend 版本都固定使用一个 K3s、RKE2 和 KubeSolo 版本，并用内置摘要校验下载内容。要升级 Kubernetes，安装新版 Zeatend 后，再次运行 `apply`。
 
+运行 `apply` 前，请先查看计划中是否有关于 `/etc/systemd/system/k3s.service.env` 的警告。K3s 安装程序会覆盖这个文件。即使服务器正常启动，定时上传 etcd 快照时仍可能因丢失凭据而失败。
+
+将需要保留的设置存入 `/etc/rancher/k3s/snapshots.env`（所有者为 `root:root`，权限为 `0600`）。创建 `/etc/systemd/system/k3s.service.d/90-snapshots.conf`，写入以下内容：
+
+```ini
+[Service]
+EnvironmentFile=/etc/rancher/k3s/snapshots.env
+```
+
+升级前运行 `sudo systemctl daemon-reload`。K3s 重启后，请确认下次定时生成的快照已上传到存储桶。
+
 <Steps>
 <Step>
 

@@ -107,7 +107,14 @@ sudo systemctl is-enabled --quiet "$unit"
 
 # A missing K3s unit runs the same installer as an upgrade while K3s is active.
 if [[ "$distribution" == k3s ]]; then
+  echo 'MANAGED_SENTINEL=installer-value' | sudo tee -a /etc/systemd/system/k3s.service.env >/dev/null
+  echo 'OPERATOR_SENTINEL=operator-value' | sudo install -m 0600 /dev/stdin /etc/rancher/k3s/snapshots.env
+  sudo mkdir -p /etc/systemd/system/k3s.service.d
+  printf '[Service]\nEnvironmentFile=/etc/rancher/k3s/snapshots.env\n' |
+    sudo tee /etc/systemd/system/k3s.service.d/90-snapshots.conf >/dev/null
   sudo mv /etc/systemd/system/k3s.service "$(dirname "$config")/k3s.service"
+  plan="$(sudo "$zeatend" --config "$config" plan --output json)"
+  [[ "$plan" == *service.environmentReplaced* && "$plan" != *installer-value* && "$plan" != *operator-value* ]]
 fi
 
 # A changed issuer list is written again: the issuer's tokens are now for another audience.
@@ -115,6 +122,10 @@ write_config "[zeatend-test]"
 sudo "$zeatend" --config "$config" plan
 sudo "$zeatend" --config "$config" apply --foreground
 sudo systemctl is-enabled --quiet "$unit"
+if [[ "$distribution" == k3s ]]; then
+  pid="$(systemctl show -p MainPID --value k3s)"
+  sudo grep -zqx 'OPERATOR_SENTINEL=operator-value' "/proc/$pid/environ"
+fi
 jwt_test zeatend-test
 sudo "$zeatend" --config "$config" uninstall --yes --delete-volumes
 if sudo systemctl is-active --quiet "$distribution" "$distribution-server" 2>/dev/null; then

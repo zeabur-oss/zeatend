@@ -518,6 +518,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
             "the mirror {endpoint} does not answer ({reason}); images come from the next mirror \
              or the registry itself"
         ),
+        Finding::ServiceEnvironmentReplaced { path } => format!("the K3s installer will overwrite {path}. To keep settings such as etcd snapshot credentials, move them to a separate EnvironmentFile in a systemd drop-in before applying."),
         Finding::ServiceRunning { unit } => format!("{unit} is running"),
         Finding::ServiceDisabled { unit } => format!("{unit} is not enabled at boot. Run sudo systemctl enable {unit}."),
         Finding::ServiceStopped { unit } => format!(

@@ -386,6 +386,12 @@ pub enum Finding {
         /// What failed: the connection, TLS or the proxy.
         reason: String,
     },
+    /// The K3s installer will replace a nonempty service environment file.
+    #[serde(rename = "service.environmentReplaced")]
+    ServiceEnvironmentReplaced {
+        /// The installer-managed file, never its contents.
+        path: String,
+    },
     /// The service runs.
     #[serde(rename = "service.running")]
     ServiceRunning {
@@ -657,6 +663,7 @@ impl Finding {
             | Self::CryptUnknown { .. } => Topic::DiskEncryption,
             Self::DockerNone | Self::DockerFound { .. } | Self::ForwardDrop => Topic::Docker,
             Self::NotInstalled
+            | Self::ServiceEnvironmentReplaced { .. }
             | Self::ServiceDisabled { .. }
             | Self::ServiceRunning { .. }
             | Self::ServiceStopped { .. } => Topic::Service,
@@ -742,7 +749,8 @@ impl Finding {
             | Self::IptablesOk
             | Self::LocalhostOk
             | Self::DnsSearchOk { .. } => Status::Pass,
-            Self::ServiceDisabled { .. }
+            Self::ServiceEnvironmentReplaced { .. }
+            | Self::ServiceDisabled { .. }
             | Self::TimeDrift
             | Self::TimeUnknown
             | Self::SwapOn
