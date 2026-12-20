@@ -2,6 +2,58 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.2.0 (2026-12-20)
+
+### Breaking Changes
+
+#### Zeatend no longer takes over zeabur-installer installations
+
+If you rely on `/etc/zeabur-installer/config.yaml`, you can upgrade to Zeatend v0.1.8 first and run `zeatend plan` to review the plan with the old settings. This command does not create a new configuration file.
+
+Before upgrading to v0.2.0, create `/etc/zeatend/config.yaml` or select a Zeatend file with `--config`. Match the existing distribution, version, node role and disabled components. On a joined node, keep the join settings and use `join.tokenFile` for the token. After upgrading, run `zeatend plan` and review the changes before applying.
+
+With only the old file present, Zeatend stops before using K3s defaults. It no longer imports installer records, runs the old KubeSolo webhook or manages installer-specific files on uninstall. Hosts that already have a Zeatend configuration use it as before.
+
+#### K3s and RKE2 joins require a token with the cluster CA hash
+
+Use the full `K10<ca-hash>::<credentials>` token in `join.token` or `join.tokenFile`. Zeatend rejects short tokens even when you run `plan` or `apply` again on a joined node. Running services keep their existing configuration.
+
+For a new worker, run `zeatend node add` on a server. For another server, use `zeatend node add --role server`. On an existing worker, Zeatend also checks that the configured token matches the installed token. Changing only the configuration does not migrate a worker that joined with a short token.
+
+### Features
+
+#### Check a host before it joins a cluster
+
+`zeatend plan --output json` now includes a `preflight` list with each check, its status and a suggested fix. A blocker returns a failed exit status. Generate a fresh configuration with `zeatend node add` to include the cluster release, node identities and etcd status.
+
+Run `zeatend doctor --node NAME` on the server after a worker joins. It reports the change in allocatable CPU and memory, schedules two temporary Pods on separate nodes, tests traffic both ways and removes the test namespace.
+
+#### `node add` prints only the join configuration on stdout, and `node join` receives it
+
+The configuration, with its join token, is the only thing on stdout, so a pipe carries it from a cluster server to the new server without showing the token: `ssh <server> sudo zeatend node add | ssh <new-server> sudo zeatend node join`. The steps around it and the token's id go to stderr. The copy-and-paste heredoc is gone.
+
+The new `node join` reads the configuration from stdin and writes it to the configuration file with mode 0600. It writes nothing unless it receives a join configuration, and it does not replace the configuration of an installed node.
+
+An empty configuration file is now an error instead of the defaults. Write `{}` for the defaults.
+
+### Fixes
+
+#### Warn before K3s overwrites service environment settings
+
+`zeatend plan` warns when the K3s installer will replace a nonempty service environment file. Keep credentials for scheduled etcd snapshot uploads in a separate `EnvironmentFile` loaded by a systemd drop-in.
+
+#### Kubernetes v1.37.4 on K3s and RKE2
+
+New K3s clusters install `v1.37.4+k3s1` and new RKE2 clusters install `v1.37.4+rke2r1`, both with Kubernetes v1.37.4, which fixes CVE-2026-78663, CVE-2026-78661 and CVE-2026-97045 in golang.org/x/net and golang.org/x/text. KubeSolo hosts stay on `v1.3.2` with Kubernetes 1.36.6.
+
+#### `zeatend guide` for agents, and no install screens without a terminal
+
+`zeatend guide` lists the topics and rules, and `zeatend guide TOPIC` prints the steps to install, join, add a node, check, uninstall and read the output. The text is part of the binary, so it matches the version. `zeatend` with no command and no terminal on stdin, stderr or stdout now exits 4 and points to `zeatend guide`, where it printed another message and exited 2.
+
+#### `--output json` for `plan`, `apply` and `doctor`, and JSON errors
+
+`zeatend plan --json` and `zeatend apply --json` are now `--output json`, and `--json` is gone: change the scripts that use it. `zeatend doctor --output json` prints one report with its status, exit code and checks. With `--output json`, an error is one JSON object on stderr with `kind`, `detail` and `next`. Exit codes are now the same for every command: 2 when it failed or its command line is invalid, 3 when a download cannot be reached or `doctor` cannot run, and 4 when the person has to decide; they were 1 before.
+
 ## 0.1.8 (2026-12-15)
 
 ### Fixes
