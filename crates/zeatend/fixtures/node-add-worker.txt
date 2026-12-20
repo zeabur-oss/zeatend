@@ -5,22 +5,13 @@ Before you start
   - Allow these between the nodes: TCP 6443 to the servers, TCP 10250 and UDP 8472 (flannel VXLAN) between all nodes, and TCP 2379 and 2380 between servers. Keep UDP 8472 closed to the internet. A cluster that an earlier zeatend installed with Calico uses UDP 4789 (Calico VXLAN) instead.
   - Volumes on the default local-path storage class stay on the node that created them: a pod using one runs only on that node, and the data goes with the node.
 
-On the new VM, as root, with this zeatend copied to /usr/local/bin:
+The join configuration is on stdout. It holds the token: send it to the new VM through a pipe, never through a chat or a ticket. With zeatend in /usr/local/bin on the new VM:
 
-install -d -m 0700 /etc/zeatend
-(umask 077; cat > /etc/zeatend/config.yaml) <<'EOF'
-distribution: k3s
-version: v1.37.1+k3s1
-storage:
-  longhorn: true
-join:
-  server: https://10.0.1.10:6443
-  role: worker
-  token: K108a3f0e0c4b2d9a1e7f6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706::abcdef.0123456789abcdef
-  nodeNames: [vps-1]
-EOF
-zeatend plan    # what it installs, the distance to this server, the ports and warnings
-zeatend apply   # installs K3s and waits until the node is Ready
+  ssh <this server> sudo zeatend node add --ttl 1h | ssh <new VM> sudo zeatend node join
+
+Then on the new VM, as root:
+  zeatend plan    # what it installs, the distance to this server, the ports and warnings
+  zeatend apply   # installs K3s and waits until the node is Ready
 
 The token joins workers for 1h. Revoke it once the node is Ready; the node keeps working without it.
 

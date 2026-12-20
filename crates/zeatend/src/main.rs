@@ -133,6 +133,9 @@ enum NodeCommand {
         #[arg(long, default_value = "1h", value_parser = parse_ttl)]
         ttl: Duration,
     },
+    /// Write the join configuration that `node add` prints, read from stdin, to the configuration
+    /// file with mode 0600. Run it as root on the new VM, at the end of a pipe from `node add`.
+    Join,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -244,6 +247,17 @@ enum InstallError {
     /// Standard input could not be read.
     #[error("standard input: {0}")]
     Stdin(#[source] std::io::Error),
+    /// `node join` without a pipe on stdin.
+    #[error(
+        "node join reads the configuration from a pipe: ssh <server> sudo zeatend node add | sudo zeatend node join"
+    )]
+    NoPipe,
+    /// `node join` read something other than a join configuration.
+    #[error("stdin holds no join configuration; check the output of node add")]
+    NotJoin,
+    /// `node join` would replace the configuration of an installed node.
+    #[error("{} holds an install configuration; this host is not a new node", .0.display())]
+    NotNewNode(PathBuf),
     /// `node add` on a `KubeSolo` host.
     #[error("KubeSolo runs one node; a node joins K3s or RKE2 only")]
     KubeSoloTakesNoNodes,
@@ -506,6 +520,14 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
             unprepared,
         })
         .await;
+    }
+    if matches!(
+        command,
+        Command::Node {
+            command: NodeCommand::Join
+        }
+    ) {
+        return node::join(config);
     }
     if let Command::Apply {
         foreground: false,

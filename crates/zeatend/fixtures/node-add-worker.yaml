@@ -1,0 +1,9 @@
+distribution: k3s
+version: v1.37.1+k3s1
+storage:
+  longhorn: true
+join:
+  server: https://10.0.1.10:6443
+  role: worker
+  token: K108a3f0e0c4b2d9a1e7f6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706::abcdef.0123456789abcdef
+  nodeNames: [vps-1]

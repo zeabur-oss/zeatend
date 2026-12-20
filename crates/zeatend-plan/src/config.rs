@@ -206,15 +206,20 @@ impl Document {
     ///
     /// # Errors
     ///
-    /// When the YAML does not match or a value is invalid.
+    /// When the YAML is empty, does not match or holds an invalid value. An empty file is
+    /// refused rather than read as the defaults: a pipe from a failed `node add` leaves one,
+    /// and the defaults install a new cluster instead of joining.
     pub fn parse(yaml: &str) -> Result<Self, PlanError> {
         /// The key that tells the kinds apart.
         #[derive(Deserialize)]
         struct Kind {
             join: Option<IgnoredAny>,
         }
-        let kind: Kind =
+        let kind: Option<Kind> =
             serde_saphyr::from_str(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
+        let kind = kind.ok_or_else(|| {
+            PlanError::Config("the configuration is empty; write `{}` for the defaults".to_owned())
+        })?;
         if kind.join.is_some() {
             JoinConfig::parse(yaml).map(Self::Join)
         } else {
@@ -696,6 +701,14 @@ mod tests {
             Document::parse("{}\n").unwrap(),
             Document::Install(_)
         ));
+    }
+
+    /// A pipe from a failed `node add` leaves an empty file, which must not install a new cluster.
+    #[test]
+    fn an_empty_configuration_is_refused() {
+        for yaml in ["", "\n", "# nothing yet\n"] {
+            assert!(Document::parse(yaml).is_err(), "{yaml:?}");
+        }
     }
 
     #[test]

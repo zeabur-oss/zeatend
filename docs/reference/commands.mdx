@@ -58,6 +58,10 @@ Prints the configuration and commands that join a new server to this K3s or RKE2
 | `--address <address>` | This node's `InternalIP` | The address the new server reaches this one at. |
 | `--ttl <time>` | `1h` | How long a worker's token joins nodes, such as `30m` or `2h`; from `1m` to `24h`. |
 
+## zeatend node join
+
+Reads the join configuration that `node add` prints from stdin and writes it to the configuration file with mode 0600. Run it as root on the new server, at the end of a pipe from `node add`. It writes nothing unless it receives a join configuration, and it does not replace a configuration that installs a cluster.
+
 ## zeatend uninstall
 
 Removes K3s, RKE2 or KubeSolo and Zeatend's files from this server. It shows what it removes and keeps, and asks first. Volumes stay. It's safe to run again. See [Uninstall](../operations/uninstall.mdx).

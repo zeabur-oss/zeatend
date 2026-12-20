@@ -5,7 +5,10 @@
 //! which a bootstrap token cannot replace. A K3s server joins only a cluster on etcd
 //! (<https://docs.k3s.io/datastore/ha-embedded>). The new VM's own `zeatend plan` then checks the
 //! ports and the round-trip time to this server before it joins.
+//!
+//! `node join`, run on the new VM, receives the configuration from a pipe and writes it.
 
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -166,7 +169,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         }
         Role::Worker => (Vec::new(), ApiServer::default()),
     };
-    let text = instructions(&Instructions {
+    let instructions_for = Instructions {
         distribution,
         server: &ports::api_server_url(&address, distribution.join_port()),
         role: options.role,
@@ -180,8 +183,12 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         api_server: &api_server,
         unprepared: options.unprepared.as_ref(),
         ttl: options.ttl,
-    })?;
-    output::line(text.trim_end());
+        address: options.address.as_deref(),
+    };
+    // The configuration holds the token, so it alone goes to stdout: a pipe carries it to the new
+    // server and nothing prints it.
+    output::err(instructions(&instructions_for).trim_end());
+    output::stdout(&config(&instructions_for)?);
     Ok(())
 }
 
@@ -243,6 +250,8 @@ struct Instructions<'a> {
     /// This server's configuration, when it does not turn on `storage.longhorn`.
     unprepared: Option<&'a Unprepared>,
     ttl: Duration,
+    /// The `--address` given to `node add`.
+    address: Option<&'a str>,
 }
 
 fn push(text: &mut String, line: &str) {
@@ -250,12 +259,8 @@ fn push(text: &mut String, line: &str) {
     text.push('\n');
 }
 
-/// The text `node add` prints.
-///
-/// # Errors
-///
-/// When the `apiServer` section cannot be serialised.
-fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
+/// What `node add` prints on stderr: the steps around the configuration, without the token.
+fn instructions(i: &Instructions<'_>) -> String {
     let mut text = String::new();
     push(
         &mut text,
@@ -276,10 +281,30 @@ fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
     push(&mut text, "");
     push(
         &mut text,
-        "On the new VM, as root, with this zeatend copied to /usr/local/bin:",
+        "The join configuration is on stdout. It holds the token: send it to the new VM through a \
+         pipe, never through a chat or a ticket. With zeatend in /usr/local/bin on the new VM:",
     );
     push(&mut text, "");
-    text.push_str(&commands(i)?);
+    push(
+        &mut text,
+        &format!(
+            "  ssh <this server> sudo {} | ssh <new VM> sudo zeatend node join",
+            node_add(i)
+        ),
+    );
+    push(&mut text, "");
+    push(&mut text, "Then on the new VM, as root:");
+    push(
+        &mut text,
+        "  zeatend plan    # what it installs, the distance to this server, the ports and warnings",
+    );
+    push(
+        &mut text,
+        &format!(
+            "  zeatend apply   # installs {} and waits until the node is Ready",
+            i.distribution.distribution().title()
+        ),
+    );
     push(&mut text, "");
     match i.token {
         Token::Bootstrap(_) => push(
@@ -298,40 +323,7 @@ fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
     }
     push(&mut text, "");
     if let Some(unprepared) = i.unprepared {
-        let path = unprepared.path.display();
-        let apply = if unprepared.path == Path::new(load::DEFAULT_CONFIG) {
-            "zeatend apply".to_owned()
-        } else {
-            format!("zeatend apply --config {path}")
-        };
-        push(
-            &mut text,
-            "With a second node, the Zeabur catalog recommends Longhorn, which needs every node \
-             prepared.",
-        );
-        match &unprepared.file {
-            None => {
-                push(
-                    &mut text,
-                    &format!("Here, add these lines to {path} and run {apply}:"),
-                );
-                push(&mut text, "  storage:");
-                push(&mut text, "    longhorn: true");
-            }
-            Some(file) => {
-                push(
-                    &mut text,
-                    &format!(
-                        "Here, write this to {path} with mode 0600 and run {apply}. It keeps the \
-                         settings this server runs on and adds storage.longhorn:"
-                    ),
-                );
-                for line in file.lines() {
-                    push(&mut text, &format!("  {line}"));
-                }
-            }
-        }
-        push(&mut text, "");
+        push_longhorn(&mut text, unprepared);
     }
     let layout = i.distribution.distribution().layout();
     push(&mut text, "When the node is Ready, here:");
@@ -351,7 +343,96 @@ fn instructions(i: &Instructions<'_>) -> Result<String, PlanError> {
             ),
         );
     }
-    Ok(text)
+    text
+}
+
+/// How to turn on `storage.longhorn` on this server, so it is prepared for a second node.
+fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
+    let path = unprepared.path.display();
+    let apply = if unprepared.path == Path::new(load::DEFAULT_CONFIG) {
+        "zeatend apply".to_owned()
+    } else {
+        format!("zeatend apply --config {path}")
+    };
+    push(
+        text,
+        "With a second node, the Zeabur catalog recommends Longhorn, which needs every node \
+         prepared.",
+    );
+    match &unprepared.file {
+        None => {
+            push(
+                text,
+                &format!("Here, add these lines to {path} and run {apply}:"),
+            );
+            push(text, "  storage:");
+            push(text, "    longhorn: true");
+        }
+        Some(file) => {
+            push(
+                text,
+                &format!(
+                    "Here, write this to {path} with mode 0600 and run {apply}. It keeps the \
+                     settings this server runs on and adds storage.longhorn:"
+                ),
+            );
+            for line in file.lines() {
+                push(text, &format!("  {line}"));
+            }
+        }
+    }
+    push(text, "");
+}
+
+/// `node join`: writes the join configuration on stdin to `path`.
+pub(crate) fn join(path: &Path) -> Result<(), InstallError> {
+    let mut stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return Err(InstallError::NoPipe);
+    }
+    let mut text = String::new();
+    stdin
+        .read_to_string(&mut text)
+        .map_err(InstallError::Stdin)?;
+    receive(path, &text)?;
+    let config = if path == Path::new(load::DEFAULT_CONFIG) {
+        String::new()
+    } else {
+        format!(" --config {}", path.display())
+    };
+    output::err(&format!(
+        "Wrote {}. Next, as root: zeatend plan{config}, then zeatend apply{config}.",
+        path.display()
+    ));
+    Ok(())
+}
+
+/// Writes `text` to `path` with mode 0600 when it is a join configuration. A failed `node add`
+/// at the other end of the pipe sends nothing, and that changes nothing here. A file that installs
+/// a cluster is not replaced: the pipe went to the wrong host.
+fn receive(path: &Path, text: &str) -> Result<(), InstallError> {
+    if !matches!(Document::parse(text), Ok(Document::Join(_))) {
+        return Err(InstallError::NotJoin);
+    }
+    if let Ok(existing) = std::fs::read_to_string(path)
+        && matches!(Document::parse(&existing), Ok(Document::Install(_)))
+    {
+        return Err(InstallError::NotNewNode(path.to_owned()));
+    }
+    files::write(path, 0o600, text.as_bytes())?;
+    Ok(())
+}
+
+/// The `node add` command with the options of this run, so the pipe makes the same configuration.
+fn node_add(i: &Instructions<'_>) -> String {
+    let role = match i.role {
+        Role::Worker => format!("--ttl {}", duration(i.ttl)),
+        Role::Server => "--role server".to_owned(),
+    };
+    i.address.map_or_else(
+        || format!("zeatend node add {role}"),
+        |address| format!("zeatend node add {role} --address {address}"),
+    )
 }
 
 /// `30m`, `1h` or `1h30m`.
@@ -364,8 +445,12 @@ fn duration(ttl: Duration) -> String {
     }
 }
 
-/// The shell commands that write the join configuration and run zeatend.
-fn commands(i: &Instructions<'_>) -> Result<String, PlanError> {
+/// The join configuration the new node reads from `/etc/zeatend/config.yaml`, token included.
+///
+/// # Errors
+///
+/// When the `apiServer` section cannot be serialised.
+fn config(i: &Instructions<'_>) -> Result<String, PlanError> {
     let distribution = i.distribution.distribution();
     let mut lines = vec![format!("distribution: {}", distribution.id())];
     if let Some(version) = i.version.filter(|v| *v != distribution.pinned_version()) {
@@ -387,16 +472,7 @@ fn commands(i: &Instructions<'_>) -> Result<String, PlanError> {
         lines.push(format!("  nodeNames: [{}]", i.node_names.join(", ")));
     }
     lines.extend(i.api_server.yaml_lines()?);
-    let yaml = lines.join("\n");
-    Ok(format!(
-        "install -d -m 0700 /etc/zeatend\n\
-         (umask 077; cat > /etc/zeatend/config.yaml) <<'EOF'\n\
-         {yaml}\n\
-         EOF\n\
-         zeatend plan    # what it installs, the distance to this server, the ports and warnings\n\
-         zeatend apply   # installs {} and waits until the node is Ready\n",
-        i.distribution.distribution().title()
-    ))
+    Ok(lines.join("\n"))
 }
 
 #[cfg(test)]
@@ -419,14 +495,10 @@ mod tests {
         Token::Bootstrap(format!("K10{HASH}::abcdef.0123456789abcdef"))
     }
 
-    /// The configuration between the heredoc markers.
-    fn pasted(text: &str) -> JoinConfig {
-        let yaml = text
-            .split_once("<<'EOF'\n")
-            .and_then(|(_, rest)| rest.split_once("EOF\n"))
-            .map(|(yaml, _)| yaml)
-            .unwrap();
-        match Document::parse(yaml).unwrap() {
+    /// The configuration `node add` prints on stdout, as the new node reads it.
+    fn pasted(i: &Instructions<'_>) -> JoinConfig {
+        let yaml = config(i).unwrap();
+        match Document::parse(&yaml).unwrap() {
             Document::Join(config) => config,
             Document::Install(_) => panic!("not a join: {yaml}"),
         }
@@ -434,7 +506,7 @@ mod tests {
 
     #[test]
     fn what_node_add_prints_for_a_worker() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
@@ -445,14 +517,49 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
+            address: None,
+        };
+        let text = instructions(&i);
         assert_eq!(text, include_str!("../fixtures/node-add-worker.txt"));
+        assert_eq!(
+            config(&i).unwrap() + "\n",
+            include_str!("../fixtures/node-add-worker.yaml")
+        );
+    }
+
+    /// The token goes only to stdout, which a pipe carries to the new node; stderr, which an
+    /// agent's transcript shows, names the bootstrap token by its id alone.
+    #[test]
+    fn the_instructions_never_hold_the_token() {
+        for (role, token) in [
+            (Role::Worker, worker_token()),
+            (
+                Role::Server,
+                Token::Server(format!("K10{HASH}::server:0123456789abcdef")),
+            ),
+        ] {
+            let i = Instructions {
+                distribution: Rancher::K3s,
+                server: "https://10.0.1.10:6443",
+                role,
+                token: &token,
+                version: None,
+                node_names: &["vps-1"],
+                disable: &[],
+                api_server: &ApiServer::default(),
+                unprepared: None,
+                ttl: Duration::from_hours(1),
+                address: None,
+            };
+            let text = instructions(&i);
+            assert!(!text.contains("0123456789abcdef"), "{text}");
+            assert!(config(&i).unwrap().contains(token.text()));
+        }
     }
 
     #[test]
     fn the_pasted_configuration_joins_the_cluster_at_its_release() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Worker,
@@ -463,9 +570,10 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_mins(30),
-        })
-        .unwrap();
-        let config = pasted(&text);
+            address: None,
+        };
+        let text = instructions(&i);
+        let config = pasted(&i);
         assert_eq!(config.join.server, "https://10.0.1.10:9345");
         assert_eq!(config.join.role, Role::Worker);
         assert_eq!(config.join.node_names, ["vps-1", "vps-2"]);
@@ -489,7 +597,7 @@ mod tests {
         )
         .unwrap();
         let token = Token::Server(format!("K10{HASH}::server:0123456789abcdef"));
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Server,
@@ -500,9 +608,10 @@ mod tests {
             api_server: &api_server,
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
-        let config = pasted(&text);
+            address: None,
+        };
+        let text = instructions(&i);
+        let config = pasted(&i);
         assert_eq!(config.api_server, api_server);
         assert_eq!(config.join.role, Role::Server);
         assert_eq!(config.version.as_deref(), None);
@@ -518,7 +627,7 @@ mod tests {
 
     #[test]
     fn a_cluster_at_the_pin_gives_the_new_node_no_version_so_it_follows_the_pin() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
@@ -529,9 +638,10 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
-        assert_eq!(pasted(&text).version.as_deref(), None, "{text}");
+            address: None,
+        };
+        let text = instructions(&i);
+        assert_eq!(pasted(&i).version.as_deref(), None, "{text}");
     }
 
     fn longhorn_text(unprepared: &Unprepared) -> String {
@@ -546,8 +656,8 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: Some(unprepared),
             ttl: Duration::from_hours(1),
+            address: None,
         })
-        .unwrap()
     }
 
     #[test]
@@ -557,7 +667,6 @@ mod tests {
             .unwrap()
             .unwrap();
         let text = longhorn_text(&unprepared);
-        assert!(pasted(&text).storage.longhorn, "{text}");
         assert!(
             text.contains(
                 "Here, add these lines to /etc/zeatend/config.yaml and run zeatend apply:"
@@ -611,7 +720,7 @@ mod tests {
 
     #[test]
     fn a_prepared_server_gets_no_longhorn_step() {
-        let text = instructions(&Instructions {
+        let i = Instructions {
             distribution: Rancher::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
@@ -622,9 +731,10 @@ mod tests {
             api_server: &ApiServer::default(),
             unprepared: None,
             ttl: Duration::from_hours(1),
-        })
-        .unwrap();
-        assert!(pasted(&text).storage.longhorn, "{text}");
+            address: None,
+        };
+        let text = instructions(&i);
+        assert!(pasted(&i).storage.longhorn, "{text}");
         assert!(!text.contains("Here, add these lines"), "{text}");
     }
 
@@ -634,6 +744,109 @@ mod tests {
         assert_eq!(
             Token::Bootstrap("abcdef.0123456789abcdef".to_owned()).bootstrap_id(),
             Some("abcdef")
+        );
+    }
+
+    fn pipe_line(role: Role, token: &Token, ttl: Duration, address: Option<&str>) -> String {
+        let text = instructions(&Instructions {
+            distribution: Rancher::K3s,
+            server: "https://10.0.1.10:6443",
+            role,
+            token,
+            version: None,
+            node_names: &["vps-1"],
+            disable: &[],
+            api_server: &ApiServer::default(),
+            unprepared: None,
+            ttl,
+            address,
+        });
+        text.lines()
+            .find(|l| l.contains("| ssh <new VM>"))
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn the_pipe_runs_node_add_with_the_same_options() {
+        let server = pipe_line(
+            Role::Server,
+            &Token::Server("K10abc::server:secret".to_owned()),
+            Duration::from_hours(1),
+            Some("203.0.113.5"),
+        );
+        assert!(
+            server.contains("sudo zeatend node add --role server --address 203.0.113.5 |"),
+            "{server}"
+        );
+        let worker = pipe_line(Role::Worker, &worker_token(), Duration::from_mins(90), None);
+        assert!(
+            worker.contains("sudo zeatend node add --ttl 1h30m |"),
+            "{worker}"
+        );
+        assert_eq!(crate::parse_ttl("1h30m"), Ok(Duration::from_mins(90)));
+    }
+
+    fn join_config() -> String {
+        config(&Instructions {
+            distribution: Rancher::K3s,
+            server: "https://10.0.1.10:6443",
+            role: Role::Worker,
+            token: &worker_token(),
+            version: None,
+            node_names: &["vps-1"],
+            disable: &[],
+            api_server: &ApiServer::default(),
+            unprepared: None,
+            ttl: Duration::from_hours(1),
+            address: None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn node_join_writes_the_configuration_for_root_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("zeatend/config.yaml");
+        receive(&path, &join_config()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), join_config());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        load::document(&path).unwrap();
+    }
+
+    /// A failed `node add` sends nothing, or an error that is not a configuration.
+    #[test]
+    fn node_join_keeps_the_file_when_the_pipe_brings_no_join_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        receive(&path, &join_config()).unwrap();
+        for text in [
+            "",
+            "distribution: k3s\n",
+            "Error: no K3s or RKE2 admin kubeconfig here\n",
+        ] {
+            assert!(
+                matches!(receive(&path, text), Err(InstallError::NotJoin)),
+                "{text:?}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), join_config());
+    }
+
+    #[test]
+    fn node_join_does_not_replace_the_configuration_of_an_installed_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, "distribution: rke2\n").unwrap();
+        assert!(matches!(
+            receive(&path, &join_config()),
+            Err(InstallError::NotNewNode(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "distribution: rke2\n"
         );
     }
 }
