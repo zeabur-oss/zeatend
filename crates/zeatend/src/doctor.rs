@@ -7,6 +7,8 @@
 //! `GOMEMLIMIT` of `k3s server` and, on a K3s or RKE2 server, the encryption of Secrets. A worker
 //! has no admin kubeconfig, so it reads its own node only, with the kubelet's credentials.
 
+pub(crate) mod worker;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -85,9 +87,18 @@ fn cannot_check(format: OutputFormat, detail: &str) -> ExitCode {
     }
 }
 
-pub(crate) async fn run(config: &Path, format: OutputFormat) -> ExitCode {
+pub(crate) async fn run(config: &Path, format: OutputFormat, target: Option<&str>) -> ExitCode {
     if !preflight::is_root() {
         return cannot_check(format, i18n::messages().doctor_needs_root);
+    }
+    if let Some(target) = target {
+        let Some(node) = uninstall::detect(|path| crate::uninstall::exists(Path::new("/"), path))
+            .into_iter()
+            .find(|n| n.role == Role::Server && n.distribution.rancher().is_some())
+        else {
+            return cannot_check(format, "Run doctor --node on a K3s or RKE2 server.");
+        };
+        return report(&worker::verify(node.distribution, target).await, format);
     }
     let (require_encrypted_disk, storage, interface, network) =
         match load::document_or_defaults(config) {
@@ -151,19 +162,23 @@ pub(crate) async fn run(config: &Path, format: OutputFormat) -> ExitCode {
             .into_iter()
             .map(Check::from),
     );
+    report(&checks, format)
+}
+
+fn report(checks: &[Check], format: OutputFormat) -> ExitCode {
     match format {
         OutputFormat::Text => {
             let messages = i18n::messages();
-            for check in &checks {
+            for check in checks {
                 output::line(&messages.check_line(&check.finding));
             }
         }
-        OutputFormat::Json => match crate::print_json(&Report::new(&checks)) {
+        OutputFormat::Json => match crate::print_json(&Report::new(checks)) {
             Ok(()) => {}
             Err(error) => return Failure::from(&error).report(format),
         },
     }
-    ExitCode::from(exit_code(&checks))
+    ExitCode::from(exit_code(checks))
 }
 
 /// Whether the node has what Longhorn needs.

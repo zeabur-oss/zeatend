@@ -134,6 +134,7 @@ pub fn document(yaml: &str) -> Result<Document, PlanError> {
         token: installer_join.token,
         token_file: installer_join.token_file,
         node_names: installer_join.node_names,
+        cluster: None,
     };
     if join.token.is_none() && join.token_file.is_none() {
         // The installer keeps the token of a node it joined in a file of its own.

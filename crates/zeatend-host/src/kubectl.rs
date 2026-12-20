@@ -38,7 +38,11 @@ impl Kubectl {
     }
 
     /// Runs `kubectl` with the kubeconfig.
-    async fn run(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<String, HostError> {
+    ///
+    /// # Errors
+    ///
+    /// When the command cannot start or exits unsuccessfully.
+    pub async fn run(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<String, HostError> {
         let kubeconfig = format!("--kubeconfig={}", self.kubeconfig.display());
         let mut all = vec![kubeconfig.as_str()];
         all.extend_from_slice(args);

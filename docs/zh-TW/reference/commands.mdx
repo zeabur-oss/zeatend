@@ -48,6 +48,8 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 加上 `--output json` 時，`doctor` 會輸出一份報告：`status`（`pass`、`warn` 或 `fail`）、`exitCode`，以及 `checks`。每項檢查都有 `name`、`status`、檢查結果的欄位和英文的 `message`。
 
+在產生加入設定的 K3s 或 RKE2 伺服器執行 `sudo zeatend doctor --node vps-2`，就能單獨驗證工作節點。Zeatend 會等節點就緒、檢查排程限制，再將兩個暫時的 Pod 排到不同節點，測試雙向連線。測試結束後會刪除測試命名空間，並顯示自上次產生工作節點設定以來，叢集可分配的 CPU 和記憶體變化。請先驗證完一個節點，再加入下一個。
+
 ## zeatend node add
 
 輸出新伺服器加入這個 K3s 或 RKE2 叢集所需的設定與指令，包含加入權杖。請在伺服器上執行，詳見[新增節點](../operations/add-nodes.mdx)。

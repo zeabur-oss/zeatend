@@ -1,47 +1,50 @@
-# Add a node to a cluster
+# Add a worker to K3s or RKE2
 
-Two servers take part: a server of the cluster, and the new server. Keep both in the same
-provider and region. Between the nodes, allow TCP 10250 and UDP 8472, and TCP 6443 to the
-servers. RKE2 also needs TCP 9345. KubeSolo takes no other node.
+Install the same version of zeatend on both machines (`zeatend guide install`, step 1).
+Use the same provider and region. Allow TCP 10250 and UDP 8472 between nodes, and TCP
+6443 to the server. RKE2 also needs TCP 9345 to the server and TCP 9099 between nodes. KubeSolo runs on one machine.
 
-## 1. Send the join configuration
+## Send the join configuration
 
-Install zeatend of the same version on the new server first: see step 2. Then run this pipe on
-the person's computer, which reaches both servers over SSH:
-
-```sh
-ssh admin@10.0.1.10 sudo zeatend node add | ssh admin@10.0.1.11 sudo zeatend node join
-```
-
-`node add` runs on the cluster server. It writes the join configuration, which holds the join
-token, to stdout. On the new server, `node join` checks that it is a join configuration and
-writes it to `/etc/zeatend/config.yaml` with mode 0600; if `node add` fails, it writes nothing.
-Never run `node add`
-without the pipe, and never print the file: the token must not reach your output. On stderr it
-prints the steps and the token's id, which is not secret.
-
-Add `--role server` for another server instead of a worker. The new server reaches this one at
-its `InternalIP`; to use another address, add `--address`. A worker's token lasts one hour; add
-`--ttl` to change it, from `1m` to `24h`.
-
-A K3s server can join only a cluster on etcd. If `node add --role server` stops and says the
-data is in SQLite, add `clusterInit: true` to `/etc/zeatend/config.yaml` on the first server,
-back up the data, and run `sudo zeatend apply`.
-
-## 2. On the new server
-
-Install zeatend of the same version: see `zeatend guide install`, step 1. Replace the first
-line with `version=v` and the number that `zeatend --version` prints on the cluster server,
-such as `version=v0.1.8`. After step 1, run `zeatend plan` and `zeatend apply` there, as root.
-See `zeatend guide join`.
-
-## 3. Back on the cluster server
-
-Run the two commands that `node add` printed last on stderr. The first lists the nodes: the new one
-must show `Ready`. The second revokes the worker's token.
-
-Check the cluster:
+From a computer with SSH access to both machines, replace `server` and `worker` with
+their SSH addresses. Pipe the configuration straight to the new machine. It contains
+a token, so never paste it into chat or run the first half on its own.
 
 ```sh
-sudo zeatend doctor
+ssh server sudo zeatend node add | ssh worker sudo zeatend node join
 ```
+
+The worker token lasts one hour. Keep the revocation command printed by the server.
+If the worker cannot reach the server at its internal IP, use `node add --address`
+with an address it can reach.
+
+## Join the worker
+
+On the worker, review the plan with the person who requested the change. Once they
+approve, run `apply` and wait for Ready.
+
+```sh
+sudo zeatend plan
+sudo zeatend apply
+```
+
+## Check that workloads can run
+
+Back on the original server, revoke the worker token with the command you saved.
+Then run this check with the node name from the plan in place of `worker-2`.
+
+```sh
+sudo zeatend doctor --node worker-2
+```
+
+Zeatend compares allocatable CPU and memory with the totals it saved at `node add`.
+It schedules a temporary Pod on the worker and another on a different node, tests
+traffic both ways and deletes the test namespace. Check one worker before adding the
+next so the capacity comparison covers just that join.
+
+## Adding another server
+
+Use `node add --role server` in the pipe. Skip the worker check and never revoke
+the server token. K3s needs embedded etcd for multiple servers. If it still uses
+SQLite, back up the database, set `clusterInit: true` in the first server's
+`/etc/zeatend/config.yaml` and run `sudo zeatend apply` there before adding a server.

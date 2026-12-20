@@ -1,5 +1,7 @@
 //! `plan` and `apply` on a node that joins an existing K3s or RKE2 cluster.
 
+mod preflight;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,7 +16,7 @@ use zeatend_plan::join::{self, JoinFacts, JoinPlan, RTT_SAMPLES};
 use zeatend_plan::precondition::Preconditions;
 use zeatend_plan::record::Record;
 use zeatend_plan::steps::Step;
-use zeatend_plan::telemetry::{Action, Command};
+use zeatend_plan::telemetry::Action;
 use zeatend_plan::token::JoinToken;
 
 use crate::apply::{self, ClusterInstall};
@@ -74,10 +76,8 @@ async fn read_facts(config: &JoinConfig, token: &str) -> Result<JoinFacts, Insta
     })
 }
 
-async fn make_plan(config: &JoinConfig) -> Result<(JoinPlan, String), InstallError> {
-    let token = token(config)?;
-    let facts = read_facts(config, &token).await?;
-    let mut plan = join::plan(config, &facts)?;
+async fn make_plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, InstallError> {
+    let mut plan = join::plan(config, facts)?;
     let distribution = plan.cluster.distribution;
     plan.preconditions = apply::preconditions(
         &apply::written_files(&plan.host_files, plan.longhorn.as_ref()),
@@ -87,7 +87,7 @@ async fn make_plan(config: &JoinConfig) -> Result<(JoinPlan, String), InstallErr
         &Record::new(distribution.into(), &plan.cluster.version),
     )
     .await?;
-    Ok((plan, token))
+    Ok(plan)
 }
 
 /// The node's own `kubectl`, with the kubelet's credentials, which an agent also has.
@@ -98,28 +98,71 @@ pub(crate) fn own_kubectl(distribution: Rancher) -> Kubectl {
     )
 }
 
+#[derive(serde::Serialize)]
+struct Report<'a> {
+    #[serde(flatten)]
+    plan: Option<&'a JoinPlan>,
+    membership: preflight::Membership,
+    preflight: &'a [preflight::ResultLine],
+}
+
+/// Keep independent findings even when no executable plan can be built.
+async fn checked_plan(config: &JoinConfig, json: bool) -> Result<(JoinPlan, String), InstallError> {
+    let token = token(config)?;
+    let facts = read_facts(config, &token).await?;
+    let (membership, mut checks) = preflight::run(config, &facts, &token).await;
+    let made = make_plan(config, &facts).await;
+    let host_count = checks.len();
+    match &made {
+        Ok(plan) => checks.extend(plan.findings.iter().map(preflight::describe)),
+        Err(error) => {
+            checks.push(preflight::plan_error(error));
+            checks.extend(
+                join::connection_checks(config, &facts)?
+                    .iter()
+                    .map(preflight::describe),
+            );
+        }
+    }
+    if json {
+        crate::print_json(&Report {
+            plan: made.as_ref().ok(),
+            membership,
+            preflight: &checks,
+        })?;
+    } else {
+        if let Ok(plan) = &made {
+            output::line(render::join_plan(plan).trim_end());
+        }
+        output::step(crate::i18n::messages().checking_host);
+        let count = if made.is_ok() {
+            host_count
+        } else {
+            checks.len()
+        };
+        for check in checks.iter().take(count) {
+            output::note(&format!(
+                "{:?}  {} {}",
+                check.status, check.detail, check.fix
+            ));
+        }
+    }
+    if let Ok(plan) = &made
+        && let Some(blocker) = plan.findings.iter().find(|c| c.status == Status::Fail)
+    {
+        return Err(InstallError::Blocked(blocker.finding.clone()));
+    }
+    if checks.iter().any(|c| c.status == Status::Fail) {
+        return Err(InstallError::HostNotReady);
+    }
+    Ok((made?, token))
+}
+
 pub(crate) async fn show_plan(config: &JoinConfig, json: bool) -> Result<(), InstallError> {
     let run = telemetry::run(config.distribution, config.join.role, Action::Join);
-    let made = make_plan(config).await;
-    telemetry::planned(run.clone(), &made);
-    let (plan, _) = made?;
-    if json {
-        return crate::print_json(&plan);
-    }
-    output::line(render::join_plan(&plan).trim_end());
-    output::step(crate::i18n::messages().checking_host);
-    let failed = apply::show_checks(
-        config.distribution,
-        plan.role,
-        config.host.require_encrypted_disk,
-        config.network.interface.as_deref(),
-    )
-    .await;
-    if !failed.is_empty() {
-        telemetry::checks_failed(run, Command::Plan, &failed);
-        output::line(crate::i18n::messages().apply_stops);
-    }
-    Ok(())
+    let made = checked_plan(config, json).await;
+    telemetry::planned(run, &made);
+    made.map(|_| ())
 }
 
 /// Joins this node. With `reviewed`, the preconditions of a reviewed plan, it stops unless the
@@ -128,23 +171,11 @@ pub(crate) async fn apply(
     config: &JoinConfig,
     reviewed: Option<&Preconditions>,
 ) -> Result<(), InstallError> {
-    let (plan, token) = make_plan(config).await?;
-    output::line(render::join_plan(&plan).trim_end());
+    let (plan, token) = checked_plan(config, false).await?;
     apply::check_reviewed(reviewed, &plan.preconditions)?;
-    if let Some(blocker) = plan.findings.iter().find(|c| c.status == Status::Fail) {
-        return Err(InstallError::Blocked(blocker.finding.clone()));
-    }
     let run = telemetry::run(config.distribution, plan.role, Action::Join);
     let mut steps = apply::Steps::new(Step::join(plan.longhorn.is_some()));
     steps.start(Step::CheckHost)?;
-    apply::check_host(
-        config.distribution,
-        plan.role,
-        config.host.require_encrypted_disk,
-        config.network.interface.as_deref(),
-        &run,
-    )
-    .await?;
     telemetry::started(run);
     apply::prepare_longhorn(plan.longhorn.as_ref(), &mut steps).await?;
 
@@ -162,6 +193,14 @@ pub(crate) async fn apply(
         removed: &plan.removed_files,
         server: plan.role == Role::Server,
     };
+    let pending = Path::new(layout.state_dir).join(preflight::PENDING);
+    if plan.facts.record.is_none() {
+        files::write(
+            &pending,
+            0o600,
+            preflight::fingerprint(config, &token)?.as_bytes(),
+        )?;
+    }
     let restarted = apply::install_cluster(&install, &mut steps).await?;
 
     let name = plan.node_name.clone();
@@ -183,6 +222,7 @@ pub(crate) async fn apply(
         &Record::new(distribution.into(), &plan.cluster.version),
     )?;
 
+    files::remove(&pending)?;
     output::step(messages.done);
     output::line(&(messages.joined)(&crate::i18n::Joined {
         node: &name,

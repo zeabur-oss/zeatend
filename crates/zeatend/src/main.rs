@@ -107,7 +107,12 @@ enum Command {
     /// Check this host and the cluster on it. Exits 0 when all is well, 1 for a warning, 2 for
     /// something critical and 3 when the checks cannot run, as monitoring plugins do. With
     /// `--output json` it prints one report.
-    Doctor,
+    Doctor {
+        /// On a cluster server, verify this worker with two temporary Pods instead of running host
+        /// checks.
+        #[arg(long)]
+        node: Option<String>,
+    },
     /// Print the steps and rules for an agent: `guide` lists the topics and the rules, `guide
     /// TOPIC` prints one. Start here without a terminal.
     Guide(guide::GuideArgs),
@@ -411,8 +416,8 @@ async fn main() -> ExitCode {
         telemetry::flush(FLUSH).await;
         return code;
     };
-    if matches!(command, Command::Doctor) {
-        return doctor::run(&cli.config, format).await;
+    if let Command::Doctor { node } = command {
+        return doctor::run(&cli.config, format, node.as_deref()).await;
     }
     let events = matches!(command, Command::Apply { .. }) && format == OutputFormat::Json;
     if events {
@@ -549,7 +554,7 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
         Command::Apply { plan: None, .. }
         | Command::Plan
         | Command::Uninstall { .. }
-        | Command::Doctor
+        | Command::Doctor { .. }
         | Command::Guide(_)
         | Command::Node { .. } => None,
     };
@@ -578,7 +583,10 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
         (Command::Plan, Document::Install(config)) => apply::show_plan(&config, json).await,
         (Command::Apply { .. }, Document::Install(config)) => apply::run(&config, reviewed).await,
         (
-            Command::Uninstall { .. } | Command::Doctor | Command::Guide(_) | Command::Node { .. },
+            Command::Uninstall { .. }
+            | Command::Doctor { .. }
+            | Command::Guide(_)
+            | Command::Node { .. },
             _,
         ) => Ok(()),
     }
@@ -665,7 +673,10 @@ mod tests {
             }
         ));
         let cli = Cli::try_parse_from(["zeatend", "doctor"]).unwrap();
-        assert!(matches!(cli.command.unwrap(), Command::Doctor));
+        assert!(matches!(
+            cli.command.unwrap(),
+            Command::Doctor { node: None }
+        ));
         let cli =
             Cli::try_parse_from(["zeatend", "node", "add", "--role", "server", "--ttl", "30m"])
                 .unwrap();

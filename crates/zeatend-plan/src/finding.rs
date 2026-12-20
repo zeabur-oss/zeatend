@@ -328,6 +328,33 @@ pub enum Finding {
         /// What failed.
         reason: String,
     },
+    /// Both scheduled Pods exchanged traffic and the temporary namespace was deleted.
+    #[serde(rename = "worker.verified")]
+    WorkerVerified {
+        /// Ready worker under test.
+        worker: String,
+        /// Ready node on the other side of the test.
+        peer: String,
+    },
+    /// A worker check or cleanup failed.
+    #[serde(rename = "worker.failed")]
+    WorkerFailed {
+        /// Requested node.
+        worker: String,
+        /// The operation that failed and its diagnostic.
+        reason: String,
+    },
+    /// Change since node add, when the worker is the only new node.
+    #[serde(rename = "worker.capacity")]
+    WorkerCapacity {
+        /// Difference in allocatable CPU, in millicores.
+        cpu_millis: i64,
+        /// Difference in allocatable memory, in bytes.
+        memory_bytes: i64,
+    },
+    /// No comparable inventory on this server.
+    #[serde(rename = "worker.capacityUnknown")]
+    WorkerCapacityUnknown,
     /// K3s, RKE2 and `KubeSolo` are not installed.
     #[serde(rename = "service.none")]
     NotInstalled,
@@ -637,7 +664,11 @@ impl Finding {
             Self::RecordOk { .. } | Self::RecordMissing { .. } | Self::RecordNewer { .. } => {
                 Topic::InstallRecord
             }
-            Self::NodesReady { .. }
+            Self::WorkerVerified { .. }
+            | Self::WorkerFailed { .. }
+            | Self::WorkerCapacity { .. }
+            | Self::WorkerCapacityUnknown
+            | Self::NodesReady { .. }
             | Self::NodesNotReady { .. }
             | Self::NodesNone { .. }
             | Self::NodesUnknown { .. } => Topic::Nodes,
@@ -697,6 +728,8 @@ impl Finding {
             | Self::ServiceRunning { .. }
             | Self::ApiReady
             | Self::RecordOk { .. }
+            | Self::WorkerVerified { .. }
+            | Self::WorkerCapacity { .. }
             | Self::NodesReady { .. }
             | Self::ReservesSet { .. }
             | Self::EtcdReady { .. }
@@ -742,7 +775,8 @@ impl Finding {
             | Self::MirrorNo { .. }
             | Self::NodeNameLocalhost
             | Self::DnsSearchExists { .. }
-            | Self::DnsSearchUnknown { .. } => Status::Warn,
+            | Self::DnsSearchUnknown { .. }
+            | Self::WorkerCapacityUnknown => Status::Warn,
             Self::RootNo
             | Self::SystemdNo
             | Self::PortsBusy { .. }
@@ -755,6 +789,7 @@ impl Finding {
             | Self::DownloadsNo { .. }
             | Self::ServiceStopped { .. }
             | Self::ApiDown { .. }
+            | Self::WorkerFailed { .. }
             | Self::NodesNotReady { .. }
             | Self::NodesNone { .. }
             | Self::NodesUnknown { .. }
