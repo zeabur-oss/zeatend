@@ -108,7 +108,8 @@ sudo systemctl is-enabled --quiet "$unit"
 # A missing K3s unit runs the same installer as an upgrade while K3s is active.
 if [[ "$distribution" == k3s ]]; then
   echo 'MANAGED_SENTINEL=installer-value' | sudo tee -a /etc/systemd/system/k3s.service.env >/dev/null
-  echo 'OPERATOR_SENTINEL=operator-value' | sudo install -m 0600 /dev/stdin /etc/rancher/k3s/snapshots.env
+  sudo install -m 0600 /dev/null /etc/rancher/k3s/snapshots.env
+  echo 'OPERATOR_SENTINEL=operator-value' | sudo tee /etc/rancher/k3s/snapshots.env >/dev/null
   sudo mkdir -p /etc/systemd/system/k3s.service.d
   printf '[Service]\nEnvironmentFile=/etc/rancher/k3s/snapshots.env\n' |
     sudo tee /etc/systemd/system/k3s.service.d/90-snapshots.conf >/dev/null
