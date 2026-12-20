@@ -63,7 +63,7 @@ async fn read_facts(config: &JoinConfig, token: &str) -> Result<JoinFacts, Insta
         config.join.role,
         &config.registry_hosts,
     )?;
-    facts.record = crate::installer::read_record(distribution.into()).await?;
+    facts.record = apply::read_record(Path::new(config.distribution.layout().state_dir))?;
     if facts.record.is_some() {
         facts.kubernetes = apply::running_kubernetes(&own_kubectl(distribution)).await;
     }

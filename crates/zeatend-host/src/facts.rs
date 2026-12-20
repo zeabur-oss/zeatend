@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use zeatend_plan::cluster::{Distribution, IpFamily, Rancher};
 use zeatend_plan::plan::Facts;
-use zeatend_plan::{installer, k3s, kubesolo};
+use zeatend_plan::{k3s, kubesolo};
 
 use crate::HostError;
 
@@ -47,7 +47,6 @@ pub async fn read(interface: Option<&str>) -> Result<Facts, HostError> {
         service_family: installed_service_family(Path::new("/")),
         k3s_own_network: fs::read_to_string(k3s::CONFIG_FILE)
             .is_ok_and(|config| k3s::runs_own_network(&config)),
-        installer_webhook: Path::new(installer::KUBESOLO_WEBHOOK_SCRIPT).exists(),
         longhorn: None,
         registry_files: Vec::new(),
         registry_passwords: std::collections::BTreeMap::new(),

@@ -27,7 +27,7 @@ use zeatend_plan::config::{Document, Role};
 use zeatend_plan::finding::{Check, Finding, Kept, Status};
 use zeatend_plan::longhorn::HostState;
 use zeatend_plan::plan;
-use zeatend_plan::record::{RECORD_FILE, Record, Writer, check_zeatend_version};
+use zeatend_plan::record::RECORD_FILE;
 use zeatend_plan::registry::{self, Proxy, RegistryHost};
 use zeatend_plan::tuning::{GoMemory, MemoryPreset, OS_IDLE_BYTES};
 use zeatend_plan::uninstall::{self, Node};
@@ -313,7 +313,7 @@ async fn cluster(node: Node) -> Vec<Finding> {
         }
         found.push(Finding::ApiReady);
     }
-    found.push(record(node.distribution, layout.state_dir).await);
+    found.push(record(layout.state_dir));
     match read_nodes(&kubectl, admin).await {
         Ok(nodes) if nodes.is_empty() => found.push(Finding::NodesNone { unit }),
         Ok(nodes) => {
@@ -350,19 +350,15 @@ async fn cluster(node: Node) -> Vec<Finding> {
     found
 }
 
-/// The install record that `apply` or `join` wrote in `state_dir`, else the one of the
-/// zeabur-installer install that zeatend takes over.
-async fn record(distribution: Distribution, state_dir: &str) -> Finding {
+/// The install record that `apply` or `join` wrote in `state_dir`.
+fn record(state_dir: &str) -> Finding {
     let path = Path::new(state_dir).join(RECORD_FILE).display().to_string();
-    match crate::installer::read_record(distribution).await {
-        Ok(Some(Record {
-            writer: Writer::Zeatend(version),
-            ..
-        })) if check_zeatend_version(&version).is_err() => Finding::RecordNewer {
-            zeatend_version: version,
+    match crate::apply::read_record(Path::new(state_dir)) {
+        Ok(Some(record)) if record.check_zeatend_version().is_err() => Finding::RecordNewer {
+            zeatend_version: record.zeatend_version,
         },
         Ok(Some(record)) => Finding::RecordOk {
-            writer: record.writer.to_string(),
+            writer: format!("zeatend {}", record.zeatend_version),
         },
         Ok(None) | Err(_) => Finding::RecordMissing { path },
     }

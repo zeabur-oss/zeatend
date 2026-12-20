@@ -175,7 +175,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::record::{Writer, ZEATEND_VERSION};
+    use crate::record::ZEATEND_VERSION;
 
     fn k8s(text: &str) -> Kubernetes {
         Kubernetes::parse(text).unwrap()
@@ -183,7 +183,7 @@ mod tests {
 
     fn record(distribution: &str, version: &str) -> Record {
         Record {
-            writer: Writer::Zeatend(ZEATEND_VERSION.to_owned()),
+            zeatend_version: ZEATEND_VERSION.to_owned(),
             distribution: Some(distribution.to_owned()),
             version: Some(version.to_owned()),
         }

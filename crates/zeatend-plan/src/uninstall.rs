@@ -1,7 +1,7 @@
 //! What `uninstall` removes and keeps on a host, computed from which paths exist there.
 //!
 //! Each distribution's `footprint`, next to the code that plans its install, names what zeatend
-//! and zeabur-installer leave on a node. A test checks that it holds every path an install
+//! leaves on a node. A test checks that it holds every path an install
 //! writes.
 
 use std::net::Ipv4Addr;
@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::cluster::{Distribution, Rancher};
 use crate::config::Role;
-use crate::{installer, k3s, kubesolo, rke2};
+use crate::{k3s, kubesolo, rke2};
 
 /// The volumes of the local storage of Zeabur OSS.
 pub const ZEABUR_STORAGE: &str = "/var/lib/zeabur/storage";
@@ -178,10 +178,7 @@ pub struct Uninstall {
 /// The nodes on a host where `exists` says which paths exist.
 pub fn detect(exists: impl Fn(&str) -> bool) -> Vec<Node> {
     let mut nodes = Vec::new();
-    // zeatend's join token, or zeabur-installer's on a node it joined.
-    let joined = |rancher: Rancher| {
-        exists(rancher.paths().join_token_file) || exists(&installer::join_token_file(rancher))
-    };
+    let joined = |rancher: Rancher| exists(rancher.paths().join_token_file);
     let k3s = Distribution::K3s.layout();
     let rke2 = Distribution::Rke2.layout();
     let kubesolo = Distribution::KubeSolo.layout();
@@ -306,14 +303,11 @@ pub fn kept(
                 .map(|path| format!("{path}  (volumes; --delete-volumes removes them)")),
         );
     }
-    kept.extend(configs.iter().map(|&path| {
-        let whose = if path == installer::CONFIG_FILE {
-            "zeabur-installer's"
-        } else {
-            "zeatend's"
-        };
-        format!("{path}  ({whose} configuration)")
-    }));
+    kept.extend(
+        configs
+            .iter()
+            .map(|path| format!("{path}  (zeatend's configuration)")),
+    );
     if nodes
         .iter()
         .any(|n| (n.distribution, n.role) == (Distribution::Rke2, Role::Server))
@@ -458,7 +452,6 @@ mod tests {
             inotify_max_user_watches: 0,
             service_family: None,
             k3s_own_network: variant,
-            installer_webhook: variant,
             longhorn: Some(crate::longhorn::HostState {
                 package_manager: Some(crate::longhorn::PackageManager::Apt),
                 multipathd_running: variant,
@@ -611,19 +604,6 @@ mod tests {
             ]),
             vec![RKE2_JOINED]
         );
-        assert_eq!(
-            host(&[K3S_AGENT_UNINSTALL, "/etc/rancher/k3s/zeabur-join-token"]),
-            vec![K3S_WORKER],
-            "a node zeabur-installer joined"
-        );
-        assert_eq!(
-            host(&[
-                RKE2_UNINSTALL,
-                "/var/lib/rancher/rke2/server/token",
-                "/etc/rancher/rke2/zeabur-join-token"
-            ]),
-            vec![RKE2_JOINED]
-        );
         assert_eq!(host(&[KUBESOLO_BINARY]), vec![KUBESOLO]);
         assert_eq!(host(&[kubesolo::UNIT_FILE]), vec![KUBESOLO]);
         // Volumes that an earlier uninstall kept are not an install.
@@ -678,33 +658,6 @@ mod tests {
         }
         assert!(!tree_paths(RKE2_FIRST).iter().any(|p| p.contains("join")));
         assert!(!tree_paths(RKE2_WORKER).iter().any(|p| p.contains("k3s")));
-    }
-
-    #[test]
-    fn what_zeabur_installer_left_is_removed_too() {
-        assert!(tree_paths(K3S_SERVER).contains(&"/var/lib/rancher/zeabur-installer".to_owned()));
-        assert!(
-            tree_paths(RKE2_JOINED).contains(&"/etc/rancher/rke2/zeabur-join-token".to_owned())
-        );
-        let solo = tree_paths(KUBESOLO);
-        for path in [
-            "/var/lib/zeabur-installer",
-            "/etc/zeabur-installer/kubeconfig.yaml",
-            "/usr/local/libexec/zeabur-kubesolo-webhook",
-        ] {
-            assert!(solo.contains(&path.to_owned()), "{path}");
-        }
-        let text = describe(
-            &plan(vec![KUBESOLO]),
-            &[],
-            &[],
-            false,
-            &[installer::CONFIG_FILE],
-        );
-        assert!(
-            text.contains("/etc/zeabur-installer/config.yaml  (zeabur-installer's configuration)"),
-            "{text}"
-        );
     }
 
     #[test]

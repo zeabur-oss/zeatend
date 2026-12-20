@@ -18,7 +18,6 @@ use std::io::{BufRead as _, IsTerminal as _};
 use std::path::{Path, PathBuf};
 
 use zeatend_host::{HostError, cmd, facts, files, systemd};
-use zeatend_plan::installer;
 use zeatend_plan::telemetry::{Action, Run};
 use zeatend_plan::uninstall::{self, Node, POD_CIDR, Remove};
 
@@ -47,6 +46,7 @@ pub(crate) async fn run(
     yes: bool,
     delete_volumes: bool,
 ) -> Result<(), InstallError> {
+    load::has_config(config)?;
     if systemd::booted() {
         let installs =
             systemd::running_services(&format!("{}*.service", crate::unit::PREFIX)).await?;
@@ -72,8 +72,7 @@ pub(crate) async fn run(
         .volumes
         .iter()
         .any(|v| v.stash.is_some_and(|s| exists(root, s)));
-    let kept_configs: Vec<&str> = [load::DEFAULT_CONFIG, installer::CONFIG_FILE]
-        .into_iter()
+    let kept_configs: Vec<&str> = std::iter::once(load::DEFAULT_CONFIG)
         .filter(|path| exists(root, path))
         .collect();
     let volumes_to_delete = delete_volumes && !volumes.is_empty();

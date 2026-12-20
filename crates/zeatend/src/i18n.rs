@@ -184,9 +184,6 @@ pub(crate) struct Messages {
     pub(crate) stale: fn(&Stale) -> String,
     /// `doctor` without root, which cannot read the cluster's files.
     pub(crate) doctor_needs_root: &'static str,
-    /// `apply` found no configuration file and takes the settings zeabur-installer wrote: the
-    /// path of the configuration and of zeabur-installer's file.
-    pub(crate) no_config_installer: fn(&str, &str) -> String,
     /// `apply` found no configuration file at the path and installs the defaults.
     pub(crate) no_config_defaults: fn(&str) -> String,
     /// `apply` follows the install that already runs in the unit.

@@ -42,43 +42,18 @@ pub(crate) struct AddOptions {
 pub(crate) struct Unprepared {
     /// The file `zeatend apply` reads.
     path: PathBuf,
-    /// The whole file to write when there is none: the settings this server runs on, with
-    /// `storage.longhorn`. `None` when the file exists.
-    file: Option<String>,
-}
-
-/// What this server needs for `storage.longhorn`; `None` when its configuration turns it on.
-pub(crate) fn unprepared(
-    path: &Path,
-    mut document: Document,
     source: Source,
-) -> Result<Option<Unprepared>, InstallError> {
-    let storage = match &mut document {
-        Document::Install(config) => &mut config.storage,
-        Document::Join(config) => &mut config.storage,
-    };
-    if storage.longhorn {
-        return Ok(None);
-    }
-    storage.longhorn = true;
-    let file = match source {
-        Source::File => None,
-        Source::Installer | Source::Defaults => Some(yaml(&document)?),
-    };
-    Ok(Some(Unprepared {
-        path: path.to_path_buf(),
-        file,
-    }))
 }
 
-fn yaml(document: &Document) -> Result<String, InstallError> {
-    match document {
-        Document::Install(config) => serde_saphyr::to_string(config),
-        Document::Join(config) => serde_saphyr::to_string(config),
-    }
-    .map_err(|e| InstallError::Serialize {
-        what: "configuration",
-        reason: e.to_string(),
+/// Keep the instructions independent of the configuration contents, including join tokens.
+pub(crate) fn unprepared(path: &Path, document: &Document, source: Source) -> Option<Unprepared> {
+    let storage = match document {
+        Document::Install(config) => &config.storage,
+        Document::Join(config) => &config.storage,
+    };
+    (!storage.longhorn).then(|| Unprepared {
+        path: path.to_path_buf(),
+        source,
     })
 }
 
@@ -387,28 +362,13 @@ fn push_longhorn(text: &mut String, unprepared: &Unprepared) {
         "With a second node, the Zeabur catalog recommends Longhorn, which needs every node \
          prepared.",
     );
-    match &unprepared.file {
-        None => {
-            push(
-                text,
-                &format!("Here, add these lines to {path} and run {apply}:"),
-            );
-            push(text, "  storage:");
-            push(text, "    longhorn: true");
-        }
-        Some(file) => {
-            push(
-                text,
-                &format!(
-                    "Here, write this to {path} with mode 0600 and run {apply}. It keeps the \
-                     settings this server runs on and adds storage.longhorn:"
-                ),
-            );
-            for line in file.lines() {
-                push(text, &format!("  {line}"));
-            }
-        }
-    }
+    let step = match unprepared.source {
+        Source::File => format!("Here, add these lines to {path} and run {apply}:"),
+        Source::Defaults => format!("Here, write this to {path} with mode 0600 and run {apply}:"),
+    };
+    push(text, &step);
+    push(text, "  storage:");
+    push(text, "    longhorn: true");
     push(text, "");
 }
 
@@ -442,7 +402,8 @@ fn receive(path: &Path, text: &str) -> Result<(), InstallError> {
     if !matches!(Document::parse(text), Ok(Document::Join(_))) {
         return Err(InstallError::NotJoin);
     }
-    if let Ok(existing) = std::fs::read_to_string(path)
+    if load::has_config(path)?
+        && let Ok(existing) = std::fs::read_to_string(path)
         && matches!(Document::parse(&existing), Ok(Document::Install(_)))
     {
         return Err(InstallError::NotNewNode(path.to_owned()));
@@ -709,9 +670,8 @@ mod tests {
     #[test]
     fn every_new_node_is_prepared_for_longhorn_and_so_is_this_one() {
         let document = Document::parse("distribution: rke2\n").unwrap();
-        let unprepared = unprepared(Path::new(load::DEFAULT_CONFIG), document, Source::File)
-            .unwrap()
-            .unwrap();
+        let unprepared =
+            unprepared(Path::new(load::DEFAULT_CONFIG), &document, Source::File).unwrap();
         let text = longhorn_text(&unprepared);
         assert!(
             text.contains(
@@ -724,9 +684,8 @@ mod tests {
     #[test]
     fn the_apply_command_names_a_config_file_other_than_the_default() {
         let document = Document::parse("distribution: rke2\n").unwrap();
-        let unprepared = unprepared(Path::new("/root/zeatend.yaml"), document, Source::File)
-            .unwrap()
-            .unwrap();
+        let unprepared =
+            unprepared(Path::new("/root/zeatend.yaml"), &document, Source::File).unwrap();
         let text = longhorn_text(&unprepared);
         assert!(
             text.contains("and run zeatend apply --config /root/zeatend.yaml:"),
@@ -735,33 +694,28 @@ mod tests {
     }
 
     #[test]
-    fn an_adopted_server_writes_the_installer_settings_with_longhorn() {
-        let document = zeatend_plan::installer::document(
-            "distribution: rke2\nrke2Version: v1.37.1+rke2r1\nhost:\n  nodeName: vps-1\n",
-        )
-        .unwrap();
-        let unprepared = unprepared(Path::new(load::DEFAULT_CONFIG), document, Source::Installer)
-            .unwrap()
-            .unwrap();
-        let file = unprepared.file.as_deref().unwrap();
-        let Document::Install(config) = Document::parse(file).unwrap() else {
-            panic!("an install: {file}");
-        };
-        assert_eq!(config.distribution, Distribution::Rke2);
-        assert_eq!(config.version.as_deref(), Some("v1.37.1+rke2r1"));
-        assert_eq!(config.host.node_name.as_deref(), Some("vps-1"));
-        assert!(config.storage.longhorn);
-        assert!(longhorn_text(&unprepared).contains("write this to /etc/zeatend/config.yaml"),);
+    fn a_server_without_a_config_gets_defaults_with_longhorn() {
+        let document = Document::Install(zeatend_plan::config::Config::default());
+        let server =
+            unprepared(Path::new(load::DEFAULT_CONFIG), &document, Source::Defaults).unwrap();
+        let text = longhorn_text(&server);
+        assert!(text.contains("write this to /etc/zeatend/config.yaml with mode 0600"));
+        assert!(text.contains("storage:\n    longhorn: true"));
+    }
+
+    #[test]
+    fn longhorn_instructions_do_not_include_a_join_token() {
+        let document = Document::parse(&format!(
+            "join:\n  server: https://10.0.0.5:6443\n  role: server\n  token: K10{HASH}::server:fedcba9876543210\n"
+        )).unwrap();
+        let server = unprepared(Path::new(load::DEFAULT_CONFIG), &document, Source::File).unwrap();
+        assert!(!longhorn_text(&server).contains("fedcba9876543210"));
     }
 
     #[test]
     fn a_server_with_longhorn_on_needs_nothing() {
         let document = Document::parse("storage:\n  longhorn: true\n").unwrap();
-        assert!(
-            unprepared(Path::new(load::DEFAULT_CONFIG), document, Source::File)
-                .unwrap()
-                .is_none()
-        );
+        assert!(unprepared(Path::new(load::DEFAULT_CONFIG), &document, Source::File).is_none());
     }
 
     #[test]

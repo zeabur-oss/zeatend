@@ -313,7 +313,7 @@ pub(crate) async fn install_plan(config: &Config) -> Result<Plan, InstallError> 
         Role::Server,
         &config.registry_hosts,
     )?;
-    facts.record = crate::installer::read_record(config.distribution).await?;
+    facts.record = read_record(Path::new(layout.state_dir))?;
     if facts.record.is_some() {
         facts.kubernetes = running_kubernetes(&admin_kubectl(config.distribution)).await;
     }
@@ -900,7 +900,6 @@ mod tests {
             inotify_max_user_watches: 0,
             service_family: None,
             k3s_own_network: false,
-            installer_webhook: false,
             longhorn: None,
             registry_files: Vec::new(),
             registry_passwords: std::collections::BTreeMap::new(),

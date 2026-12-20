@@ -15,58 +15,15 @@ pub const ZEATEND_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RECORD_FILE: &str = "record.json";
 
 /// What an earlier `apply` or `join` recorded.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Record {
-    /// The tool that made the install.
-    pub writer: Writer,
+    /// The version of zeatend that made the install.
+    pub zeatend_version: String,
     /// The distribution's id, such as `k3s`.
     pub distribution: Option<String>,
     /// The K3s, RKE2 or `KubeSolo` release.
     pub version: Option<String>,
-}
-
-/// The tool that made an install.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Writer {
-    /// zeatend, at this version.
-    Zeatend(String),
-    /// zeabur-installer, at this version when the host says it. zeatend writes its own record at
-    /// its first `apply`.
-    Installer(Option<String>),
-}
-
-impl std::fmt::Display for Writer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Zeatend(version) => write!(f, "zeatend {version}"),
-            Self::Installer(Some(version)) => write!(f, "zeabur-installer {version}"),
-            Self::Installer(None) => f.write_str("zeabur-installer"),
-        }
-    }
-}
-
-impl Serialize for Record {
-    /// The JSON of [`RECORD_FILE`]; the installer's version, which zeatend never writes, is left
-    /// out.
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap as _;
-        let mut map = serializer.serialize_map(None)?;
-        if let Writer::Zeatend(version) = &self.writer {
-            map.serialize_entry("zeatendVersion", version)?;
-        }
-        map.serialize_entry("distribution", &self.distribution)?;
-        map.serialize_entry("version", &self.version)?;
-        map.end()
-    }
-}
-
-/// The JSON of [`RECORD_FILE`].
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RecordFile {
-    zeatend_version: Option<String>,
-    distribution: Option<String>,
-    version: Option<String>,
 }
 
 impl Record {
@@ -74,7 +31,7 @@ impl Record {
     #[must_use]
     pub fn new(distribution: Distribution, version: &str) -> Self {
         Self {
-            writer: Writer::Zeatend(ZEATEND_VERSION.to_owned()),
+            zeatend_version: ZEATEND_VERSION.to_owned(),
             distribution: Some(distribution.id().to_owned()),
             version: Some(version.to_owned()),
         }
@@ -84,12 +41,7 @@ impl Record {
     /// no zeatend version.
     #[must_use]
     pub fn parse(json: &str) -> Option<Self> {
-        let file: RecordFile = serde_json::from_str(json).ok()?;
-        Some(Self {
-            writer: Writer::Zeatend(file.zeatend_version?),
-            distribution: file.distribution,
-            version: file.version,
-        })
+        serde_json::from_str(json).ok()
     }
 
     /// Stops when a newer zeatend wrote the record.
@@ -98,10 +50,7 @@ impl Record {
     ///
     /// [`PlanError::NewerZeatend`].
     pub fn check_zeatend_version(&self) -> Result<(), PlanError> {
-        match &self.writer {
-            Writer::Zeatend(version) => check_zeatend_version(version),
-            Writer::Installer(_) => Ok(()),
-        }
+        check_zeatend_version(&self.zeatend_version)
     }
 }
 
@@ -156,7 +105,7 @@ impl Changes {
                 to: version.to_owned(),
             });
         Self {
-            written_by: record.writer.to_string(),
+            written_by: format!("zeatend {}", record.zeatend_version),
             restart: version.is_some(),
             version,
             host_files: Vec::new(),
@@ -209,14 +158,14 @@ mod tests {
     #[test]
     fn a_record_from_a_newer_zeatend_names_the_version_to_use() {
         let record = Record {
-            writer: Writer::Zeatend("99.0.0".to_owned()),
+            zeatend_version: "99.0.0".to_owned(),
             distribution: None,
             version: None,
         };
         let error = record.check_zeatend_version().unwrap_err().to_string();
         assert!(error.contains("zeatend 99.0.0 or newer"), "{error}");
         let own = Record {
-            writer: Writer::Zeatend(ZEATEND_VERSION.to_owned()),
+            zeatend_version: ZEATEND_VERSION.to_owned(),
             ..record
         };
         own.check_zeatend_version().unwrap();
@@ -225,7 +174,7 @@ mod tests {
     #[test]
     fn a_new_release_or_changed_file_restarts() {
         let record = Record {
-            writer: Writer::Zeatend(ZEATEND_VERSION.to_owned()),
+            zeatend_version: ZEATEND_VERSION.to_owned(),
             distribution: Some("k3s".to_owned()),
             version: Some("v1.0.0+k3s1".to_owned()),
         };

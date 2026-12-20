@@ -40,13 +40,7 @@ pub(crate) fn add_kubeconfig(plan: &mut Plan) -> Result<(), InstallError> {
 }
 
 /// `KubeSolo`'s admin `kubectl`.
-/// zeatend's kubectl with the admin kubeconfig. Before zeatend's first `apply` on a host that
-/// zeabur-installer installed, the installer's kubectl.
 pub(crate) fn kubectl() -> Kubectl {
-    let installer = Path::new(zeatend_plan::installer::KUBESOLO_KUBECTL);
-    if !Path::new(KUBECTL).exists() && installer.exists() {
-        return Kubectl::new(installer, ADMIN_KUBECONFIG);
-    }
     Kubectl::new(KUBECTL, ADMIN_KUBECONFIG)
 }
 

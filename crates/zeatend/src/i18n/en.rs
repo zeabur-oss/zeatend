@@ -25,7 +25,6 @@ pub(super) const MESSAGES: Messages = Messages {
     stale,
     doctor_needs_root: "run doctor as root (sudo): the checks read the cluster's files and \
                         credentials",
-    no_config_installer,
     no_config_defaults,
     following_unit,
     started_unit,
@@ -180,13 +179,6 @@ pub(super) fn preset_yaml(preset: MemoryPreset) -> String {
              {gomemlimit_mib}}}"
         ),
     }
-}
-
-fn no_config_installer(config: &str, installer: &str) -> String {
-    format!(
-        "No configuration at {config}; using the distribution and host settings of {installer}, \
-         which zeabur-installer wrote."
-    )
 }
 
 fn no_config_defaults(config: &str) -> String {
