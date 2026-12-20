@@ -58,6 +58,9 @@ pub(crate) async fn apply(
         output::note(&(crate::i18n::messages().following_unit)(&unit));
         unit
     } else {
+        let (document, _) = crate::load::document_or_defaults(config)?;
+        telemetry::use_config(document.telemetry());
+        telemetry::announce();
         let plan = match plan {
             Some(path) => {
                 let text = std::fs::read(path).map_err(InstallError::io(path))?;

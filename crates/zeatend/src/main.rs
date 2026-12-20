@@ -543,9 +543,6 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
     } = command
         && zeatend_host::systemd::booted()
     {
-        let (document, _) = load::document_or_defaults(config)?;
-        telemetry::use_config(document.telemetry());
-        telemetry::announce();
         return unit::apply(config, plan.as_deref(), Via::Cli).await;
     }
     let reviewed = match command {
