@@ -1,51 +1,42 @@
-//! The join token: `K10<ca-hash>::<credentials>`, or bare credentials without CA pinning.
+//! Join tokens require a cluster CA hash: `K10<ca-hash>::<credentials>`.
 
 use crate::PlanError;
 
-/// A join token, split once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The credentials of a join token with a CA hash.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct JoinToken<'a> {
-    ca_hash: Option<&'a str>,
     credentials: &'a str,
 }
 
+impl std::fmt::Debug for JoinToken<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JoinToken").finish_non_exhaustive()
+    }
+}
+
 impl<'a> JoinToken<'a> {
-    /// Splits `text`, ignoring the whitespace around it. `K10<64 hex>::` pins the cluster CA and
-    /// `K10::` does not.
+    /// Check the token format. K3s or RKE2 verifies the hash against the cluster CA.
     ///
     /// # Errors
     ///
-    /// When the token is malformed or holds no credentials.
+    /// When the token lacks a 64-digit hexadecimal CA hash or credentials.
     pub fn parse(text: &'a str) -> Result<Self, PlanError> {
-        let text = text.trim();
-        let (ca_hash, credentials) = match text.strip_prefix("K10") {
-            Some(rest) => {
-                let (hash, credentials) = rest.split_once("::").ok_or_else(|| {
-                    PlanError::Config("join token: expected K10<ca-hash>::<credentials>".to_owned())
-                })?;
-                let hex = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-                if !hash.is_empty() && !hex {
-                    return Err(PlanError::Config(
-                        "join token: the CA hash is not 64 hexadecimal digits".to_owned(),
-                    ));
-                }
-                ((!hash.is_empty()).then_some(hash), credentials)
-            }
-            None => (None, text),
+        let Some((hash, credentials)) = text
+            .trim()
+            .strip_prefix("K10")
+            .and_then(|rest| rest.split_once("::"))
+        else {
+            return Err(PlanError::MissingCaHash);
         };
-        if credentials.is_empty() || credentials.chars().any(char::is_whitespace) {
-            return Err(PlanError::Config("join token: no credentials".to_owned()));
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(PlanError::MissingCaHash);
         }
-        Ok(Self {
-            ca_hash,
-            credentials,
-        })
-    }
-
-    /// Whether the token pins the cluster CA.
-    #[must_use]
-    pub const fn pins_ca(&self) -> bool {
-        self.ca_hash.is_some()
+        if credentials.is_empty() || credentials.chars().any(char::is_whitespace) {
+            return Err(PlanError::Config(
+                "join token: invalid credentials".to_owned(),
+            ));
+        }
+        Ok(Self { credentials })
     }
 
     /// The id of a bootstrap token, `[a-z0-9]{6}.[a-z0-9]{16}`, which `token delete` takes.
@@ -70,15 +61,23 @@ mod tests {
     const HASH: &str = "2c2a4a3f5e0e5e7f3c1b1d9a8f7e6d5c4b3a29181716151413121110090807aa";
 
     #[test]
-    fn the_ca_hash_is_optional() {
-        let bare = JoinToken::parse(" abcdef.0123456789abcdef\n").unwrap();
-        assert!(!bare.pins_ca());
-        assert_eq!(bare.bootstrap_id(), Some("abcdef"));
-        let text = format!("K10{HASH}::abcdef.0123456789abcdef");
-        let pinned = JoinToken::parse(&text).unwrap();
-        assert!(pinned.pins_ca());
-        assert_eq!(pinned.bootstrap_id(), Some("abcdef"));
-        assert!(!JoinToken::parse("K10::server:x").unwrap().pins_ca());
+    fn a_bootstrap_token_requires_the_cluster_ca_hash() {
+        let text = format!(" K10{HASH}::abcdef.0123456789abcdef\n");
+        assert_eq!(
+            JoinToken::parse(&text).unwrap().bootstrap_id(),
+            Some("abcdef")
+        );
+        for short in [
+            "abcdef.0123456789abcdef",
+            "server:secret",
+            "K10::server:secret",
+            "K10::abcdef.0123456789abcdef",
+        ] {
+            assert!(matches!(
+                JoinToken::parse(short),
+                Err(PlanError::MissingCaHash)
+            ));
+        }
     }
 
     #[test]
@@ -90,6 +89,14 @@ mod tests {
 
     #[test]
     fn a_malformed_token_is_refused() {
+        for bad in [
+            format!("K10{HASH}::"),
+            format!("K10{HASH}::a b"),
+            format!("K10{HASH}0::server:x"),
+            format!("K10{}::server:x", "z".repeat(64)),
+        ] {
+            assert!(JoinToken::parse(&bad).is_err());
+        }
         for bad in ["K10abc::abcdef.0123456789abcdef", "K10", "K10::", "", "a b"] {
             assert!(JoinToken::parse(bad).is_err(), "{bad}");
         }

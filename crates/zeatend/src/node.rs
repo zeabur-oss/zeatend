@@ -154,6 +154,8 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
         }
     };
 
+    zeatend_plan::config::check_token(token.text(), options.role)?;
+
     // A server turns off what this one turns off and trusts the issuers this one trusts. A
     // worker deploys no packaged components and serves no Kubernetes API.
     let (disable, api_server) = match options.role {
@@ -439,8 +441,10 @@ pub(crate) fn join(path: &Path) -> Result<(), InstallError> {
 /// at the other end of the pipe sends nothing, and that changes nothing here. A file that installs
 /// a cluster is not replaced: the pipe went to the wrong host.
 fn receive(path: &Path, text: &str) -> Result<(), InstallError> {
-    if !matches!(Document::parse(text), Ok(Document::Join(_))) {
-        return Err(InstallError::NotJoin);
+    match Document::parse(text) {
+        Ok(Document::Join(_)) => {}
+        Err(PlanError::MissingCaHash) => return Err(PlanError::MissingCaHash.into()),
+        _ => return Err(InstallError::NotJoin),
     }
     if let Ok(existing) = std::fs::read_to_string(path)
         && matches!(Document::parse(&existing), Ok(Document::Install(_)))
@@ -786,11 +790,11 @@ mod tests {
     }
 
     #[test]
-    fn the_bootstrap_id_is_read_with_or_without_the_ca_hash() {
+    fn the_bootstrap_id_is_only_read_from_a_full_token() {
         assert_eq!(worker_token().bootstrap_id(), Some("abcdef"));
         assert_eq!(
             Token::Bootstrap("abcdef.0123456789abcdef".to_owned()).bootstrap_id(),
-            Some("abcdef")
+            None
         );
     }
 
@@ -881,6 +885,11 @@ mod tests {
                 "{text:?}"
             );
         }
+        let short = join_config().replace(&format!("K10{HASH}::"), "");
+        assert!(matches!(
+            receive(&path, &short),
+            Err(InstallError::Plan(PlanError::MissingCaHash))
+        ));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), join_config());
     }
 

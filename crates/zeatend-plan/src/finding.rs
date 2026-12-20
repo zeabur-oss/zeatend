@@ -71,8 +71,6 @@ pub enum Topic {
     HighAvailability,
     /// Where volumes are kept.
     Storage,
-    /// The join token.
-    JoinToken,
     /// The release downloads answer, before an install.
     Downloads,
     /// The registry mirrors answer.
@@ -617,9 +615,6 @@ pub enum Finding {
     /// Volumes on local-path storage stay on their node.
     #[serde(rename = "join.storage.local")]
     LocalStorage,
-    /// The token has no CA hash, so the node trusts any server at the address.
-    #[serde(rename = "join.token.unpinned")]
-    TokenUnpinned,
     /// The node has what Longhorn needs.
     #[serde(rename = "longhorn.ready")]
     LonghornReady,
@@ -702,7 +697,6 @@ impl Finding {
             Self::LocalStorage | Self::LonghornReady | Self::LonghornMissing { .. } => {
                 Topic::Storage
             }
-            Self::TokenUnpinned => Topic::JoinToken,
             Self::DownloadsOk { .. } | Self::DownloadsNo { .. } => Topic::Downloads,
             Self::MirrorOk { .. } | Self::MirrorNo { .. } => Topic::Mirrors,
             Self::NodeNameLocalhost => Topic::NodeName,
@@ -779,7 +773,6 @@ impl Finding {
             | Self::UdpUnchecked { .. }
             | Self::ServersHa
             | Self::LocalStorage
-            | Self::TokenUnpinned
             | Self::MirrorNo { .. }
             | Self::NodeNameLocalhost
             | Self::DnsSearchExists { .. }

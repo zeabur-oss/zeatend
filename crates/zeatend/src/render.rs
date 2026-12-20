@@ -353,7 +353,6 @@ mod tests {
                 (2379, true),
                 (2380, false),
             ],
-            token_pinned: true,
             unit_running: false,
         }
     }

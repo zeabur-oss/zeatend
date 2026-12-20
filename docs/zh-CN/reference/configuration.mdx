@@ -101,6 +101,8 @@ join:
   tokenFile: /etc/zeatend/join-token
 ```
 
+`join.token` 和 `join.tokenFile` 都必须使用完整的 `K10<ca-hash>::<credentials>` 令牌。集群 CA 的哈希值必须由 64 个十六进制字符组成。已加入集群的节点也无法使用短令牌。
+
 | 键名 | 含义 |
 | --- | --- |
 | `distribution` | 集群使用的发行版，`k3s` 或 `rke2`。 |

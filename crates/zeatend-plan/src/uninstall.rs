@@ -539,7 +539,6 @@ mod tests {
                         facts: facts(8192, variant),
                         rtt_us: vec![500],
                         ports: Vec::new(),
-                        token_pinned: true,
                         unit_running: false,
                     },
                 )

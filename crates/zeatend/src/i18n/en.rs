@@ -330,7 +330,6 @@ pub(super) const fn topic(topic: Topic) -> &'static str {
         Topic::Firewall => "firewall",
         Topic::HighAvailability => "high availability",
         Topic::Storage => "storage",
-        Topic::JoinToken => "join token",
         Topic::Downloads => "downloads",
         Topic::Mirrors => "registry mirrors",
         Topic::NodeName => "node name",
@@ -707,10 +706,6 @@ pub(crate) fn finding(finding: &Finding) -> String {
                                   node that created them: a pod using one runs only on that \
                                   node, and the data goes with the node."
             .to_owned(),
-        Finding::TokenUnpinned => "The token has no CA hash (K10<hash>::…), so this VM trusts \
-                                   whichever server answers at that address. Use the token with \
-                                   its CA hash, as the server's token file holds it."
-            .to_owned(),
         Finding::NodeNameLocalhost => "The node will be named localhost, which does not say which machine a warning is about. Give it another name with host.nodeName or the Node name field on the Access screen.".to_owned(),
         Finding::LonghornReady => {
             "this node has the iSCSI initiator, the NFS client, the modules, and iscsid that \
@@ -889,10 +884,6 @@ mod tests {
             (
                 Finding::LocalStorage,
                 "Volumes on the default local-path storage class stay on the node that created them: a pod using one runs only on that node, and the data goes with the node.",
-            ),
-            (
-                Finding::TokenUnpinned,
-                "The token has no CA hash (K10<hash>::…), so this VM trusts whichever server answers at that address. Use the token with its CA hash, as the server's token file holds it.",
             ),
         ];
         for (f, text) in cases {

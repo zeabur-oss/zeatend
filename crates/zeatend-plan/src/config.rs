@@ -824,9 +824,10 @@ mod tests {
         ] {
             assert!(server_address(bad, 9345).is_err(), "{bad}");
         }
-        check_token("abcdef.0123456789abcdef", Role::Worker).unwrap();
+        let worker = format!("K10{HASH}::abcdef.0123456789abcdef");
+        check_token(&worker, Role::Worker).unwrap();
         assert!(matches!(
-            check_token("abcdef.0123456789abcdef", Role::Server),
+            check_token(&worker, Role::Server),
             Err(PlanError::BootstrapTokenForServer)
         ));
         check_token(&format!("K10{HASH}::server:x"), Role::Server).unwrap();
