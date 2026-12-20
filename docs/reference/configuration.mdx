@@ -7,7 +7,11 @@ Zeatend reads one YAML file, `/etc/zeatend/config.yaml` by default; `--config` n
 
 A file with a top-level `join` section joins a cluster. Without one, it sets up the first server of a new cluster.
 
-If only `/etc/zeabur-installer/config.yaml` exists, Zeatend stops before using the defaults. Create a Zeatend configuration that matches the installed distribution, version, node role and disabled components. For a joined node, include `join` and point `tokenFile` at the token file. Review `zeatend plan` before running `zeatend apply`.
+If only `/etc/zeabur-installer/config.yaml` exists, Zeatend v0.2.0 stops before using the defaults.
+
+You can upgrade to Zeatend v0.1.8 first and run `zeatend plan` to see what Zeatend would do with the old settings. This command does not create a new configuration file.
+
+Before upgrading to v0.2.0, create `/etc/zeatend/config.yaml` with the installed distribution, version, node role and disabled components. For a joined node, include `join` and point `tokenFile` at the token file. After upgrading, run `zeatend plan` and review the changes before running `zeatend apply`.
 
 ## First server
 
