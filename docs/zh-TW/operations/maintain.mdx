@@ -42,16 +42,16 @@ warn GOMEMLIMIT         GOMEMLIMIT 限制了 heap 的成長：k3s server 的存�
 
 每個 Zeatend 版本都固定使用特定版本的 K3s、RKE2 和 KubeSolo，並用內建的雜湊摘要驗證下載內容。要升級 Kubernetes，請安裝較新的 Zeatend，再執行一次 `apply`。
 
-執行 `apply` 前，請先查看計畫中是否有關於 `/etc/systemd/system/k3s.service.env` 的警告。K3s 安裝程式會覆寫這個檔案。即使伺服器正常啟動，排程上傳 etcd 快照時仍可能因遺失憑證而失敗。
+執行 `apply` 前，請先查看計畫中是否有關於 `/etc/systemd/system/k3s.service.env` 的警告。K3s 安裝程式會覆寫這個檔案，若上傳 etcd 快照所需的憑證也因此遺失，伺服器即使能正常啟動，也可能無法按排程上傳快照。
 
-將需要保留的設定存入 `/etc/rancher/k3s/snapshots.env`（擁有者為 `root:root`，權限為 `0600`）。建立 `/etc/systemd/system/k3s.service.d/90-snapshots.conf`，寫入以下內容：
+請先將需要保留的設定存入 `/etc/rancher/k3s/snapshots.env`（擁有者為 `root:root`，權限為 `0600`），再建立 `/etc/systemd/system/k3s.service.d/90-snapshots.conf`，讓 systemd 在啟動 K3s 時載入這些設定。
 
 ```ini
 [Service]
 EnvironmentFile=/etc/rancher/k3s/snapshots.env
 ```
 
-升級前執行 `sudo systemctl daemon-reload`。K3s 重新啟動後，請確認下一次排程產生的快照已上傳至儲存桶。
+升級前請先執行 `sudo systemctl daemon-reload`，等 K3s 重新啟動後，再確認下一次排程產生的快照已上傳至儲存桶。
 
 <Steps>
 <Step>
