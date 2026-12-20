@@ -7,11 +7,9 @@ Zeatend 會讀取一份 YAML 檔案，預設為 `/etc/zeatend/config.yaml`，也
 
 如果檔案的最外層有 `join` 區段，就會加入叢集；沒有這個區段時，則會設定新叢集的第一台伺服器。
 
-如果只有舊的 `/etc/zeabur-installer/config.yaml`，Zeatend v0.2.0 會停止執行，避免套用預設值。
+如果主機上只有舊的 `/etc/zeabur-installer/config.yaml`，Zeatend v0.2.0 會停止執行，以免誤用預設值。你可以先升級到 Zeatend v0.1.8，透過 `zeatend plan` 查看沿用舊設定時的執行計畫，但這個指令不會自動建立新設定檔。
 
-你可以先升級到 Zeatend v0.1.8，執行 `zeatend plan` 查看沿用舊設定時的執行計畫。這個指令不會自動建立新設定檔。
-
-升級到 v0.2.0 前，請建立 `/etc/zeatend/config.yaml`，沿用現有的發行版、版本、節點角色與停用元件清單。已加入叢集的節點也要填寫 `join` 區段，並用 `tokenFile` 指定權杖檔案。升級後，請執行 `zeatend plan`，確認變更符合預期後再執行 `zeatend apply`。
+升級到 v0.2.0 前，請先將現有的發行版、版本、節點角色與停用元件清單寫入 `/etc/zeatend/config.yaml`，若節點已加入叢集，還要在 `join` 區段用 `tokenFile` 指定權杖檔案。升級後，請先用 `zeatend plan` 確認變更符合預期，再執行 `zeatend apply`。
 
 ## 第一台伺服器
 

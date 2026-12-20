@@ -7,11 +7,9 @@ Zeatend 读取一个 YAML 文件，默认路径是 `/etc/zeatend/config.yaml`，
 
 文件包含顶层 `join` 部分时，节点会加入集群；没有这一部分时，Zeatend 会配置新集群的第一台服务器。
 
-如果只有旧的 `/etc/zeabur-installer/config.yaml`，Zeatend v0.2.0 会停止运行，避免应用默认值。
+如果主机上只有旧的 `/etc/zeabur-installer/config.yaml`，Zeatend v0.2.0 会停止运行，以免误用默认值。你可以先升级到 Zeatend v0.1.8，通过 `zeatend plan` 查看沿用旧配置时的执行计划，但此命令不会自动创建新配置文件。
 
-你可以先升级到 Zeatend v0.1.8，运行 `zeatend plan` 查看沿用旧配置时的执行计划。此命令不会自动创建新配置文件。
-
-升级到 v0.2.0 前，请创建 `/etc/zeatend/config.yaml`，沿用现有的发行版、版本、节点角色和已禁用的组件列表。已加入集群的节点还需填写 `join` 部分，并用 `tokenFile` 指定令牌文件。升级后，请运行 `zeatend plan`，确认变更符合预期后再运行 `zeatend apply`。
+升级到 v0.2.0 前，请先将现有的发行版、版本、节点角色和已禁用的组件列表写入 `/etc/zeatend/config.yaml`，如果节点已加入集群，还需在 `join` 部分用 `tokenFile` 指定令牌文件。升级后，请先用 `zeatend plan` 确认变更符合预期，再运行 `zeatend apply`。
 
 ## 第一台服务器
 
