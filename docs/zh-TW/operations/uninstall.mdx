@@ -54,7 +54,7 @@ These stay:
 
 加上 `--yes` 就會略過詢問直接移除，例如在指令碼中使用。沒有終端機可供詢問時，必須加上 `--yes`，`uninstall` 才會移除項目。
 
-如果伺服器上有 `local-path` 儲存類別的資料夾、`/var/lib/zeabur/storage` 和 `/var/lib/longhorn`，這些磁碟區都會保留。執行發行版本身的解除安裝之前，Zeatend 會先移開 `local-path` 資料夾，完成後再移回原處。要一併刪除，請加上 `--delete-volumes`。
+如果伺服器上有 `local-path` 儲存類別的資料夾、`/var/lib/zeabur/storage` 和 `/var/lib/longhorn`，這些磁碟區都會保留。執行發行版本身的解除安裝之前，Zeatend 會先移開 `local-path` 資料夾，完成後再移回原處。要一併刪除，請加上 `--delete-volumes`，刪除後無法復原。
 
 </Step>
 <Step>

@@ -22,7 +22,7 @@ Add the Zeatend skill to your agent:
 npx skills add zeabur-oss/zeatend
 ```
 
-The skill has the agent run `zeatend guide` first. If you use Zeabur OSS, add `zeabur-oss/zeabur` instead; it covers Zeatend too.
+The skill points the agent to the docs. If you use Zeabur OSS, add `zeabur-oss/zeabur` instead; it covers Zeatend too.
 
 ### What you need
 

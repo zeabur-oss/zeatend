@@ -7,11 +7,7 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 ## zeatend
 
-沒有指定指令時，`sudo zeatend` 會開啟安裝畫面，顯示伺服器資訊與檢查結果，詢問發行版、API 伺服器的位址與 DNS 名稱，以及節點名稱，再顯示安裝計畫。選擇的設定會寫入設定檔，接著依照 `zeatend apply` 的方式安裝。畫面會依語系使用英文、繁體中文或簡體中文，按 F2 可以切換語言。如果終端機無法顯示中文，例如 Linux 主控台，就會使用英文。安裝畫面需要 root 權限與 systemd，而且只能設定第一台伺服器。標準輸入、標準錯誤與標準輸出不全是終端機時，不指定指令的 `zeatend` 不會開啟畫面，而是印出一行說明並指向 `zeatend guide`，結束碼為 4。
-
-## zeatend guide
-
-印出 zeatend 的使用步驟，給只有這個執行檔的 Agent 或指令碼使用。`zeatend guide` 列出主題與規則，`zeatend guide <topic>` 印出單一主題：`install`、`join`、`add-node`、`check`、`uninstall` 或 `output`。內容編進執行檔，所以一定與版本相符。主題不存在時結束碼為 2。
+沒有指定指令時，`sudo zeatend` 會開啟安裝畫面，顯示伺服器資訊與檢查結果，詢問發行版、API 伺服器的位址與 DNS 名稱，以及節點名稱，再顯示安裝計畫。選擇的設定會寫入設定檔，接著依照 `zeatend apply` 的方式安裝。畫面會依語系使用英文、繁體中文或簡體中文，按 F2 可以切換語言。如果終端機無法顯示中文，例如 Linux 主控台，就會使用英文。安裝畫面需要 root 權限與 systemd，而且只能設定第一台伺服器。標準輸入、標準錯誤與標準輸出不全是終端機時，不指定指令的 `zeatend` 不會開啟畫面，而是印出一行說明，附上[用指令安裝](../get-started/install-with-commands.mdx)的網址，結束碼為 4。
 
 ## zeatend plan
 
@@ -73,8 +69,18 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 | `--yes`, `-y` | 不詢問就移除。沒有終端機時必須使用。 |
 | `--delete-volumes` | 同時移除磁碟區：K3s 和 KubeSolo 的 local-path 儲存空間、`/var/lib/zeabur/storage` 與 `/var/lib/longhorn`。 |
 
+## JSON 輸出
+
+結果輸出到 stdout，進度和錯誤輸出到 stderr。
+
+節點加入叢集時，計畫會有 `membership`（`new`、`joined` 或 `unverified`）和 `preflight` 陣列。每一項都有 `name`、`status`（`pass`、`warn` 或 `fail`）、`detail` 和 `fix`。出現 `fail` 時，`plan` 和 `apply` 都會停止：`plan` 把檢查結果輸出到 stdout，在 stderr 輸出 `failed`，並以 2 結束。第一次安裝的主機檢查只會出現在文字模式。
+
+`apply --output json` 在 stdout 每行輸出一個 JSON 物件。`event` 是 `step`、`note`、`line`、`download`、`download_end`、`done` 或 `failed`。最後一行是 `done`，或帶有 `error` 的 `failed`。`line` 事件包含接下來可執行的指令。
+
+使用 `doctor --node` 時，檢查結果會有 `worker.capacity`（`cpuMillis` 和 `memoryBytes` 的變化），沒有可比較的快照時則是 `worker.capacityUnknown`。`worker.verified` 會列出兩個節點，`worker.failed` 會說明原因。
+
 ## 結束碼
 
 成功時，所有指令都以 0 結束。出錯時，指令執行失敗或參數無效以 2 結束，無法連到下載來源或 `doctor` 無法執行檢查以 3 結束，需要你做決定時以 4 結束，例如沒有 `--yes` 又沒有終端機的 `uninstall`。`doctor` 有警告時以 1 結束。在追蹤安裝單元進度時，按 Ctrl-C 停止追蹤，`apply` 會以 130 結束，安裝仍會繼續。
 
-加上 `--output json` 時，錯誤會以一個 JSON 物件輸出到 stderr：`kind`（`failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`）、`detail`，以及接下來要執行的指令 `next`。`next` 不含任何機密。
+加上 `--output json` 時，錯誤會以一個 JSON 物件輸出到 stderr：`kind`（`failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`）、`detail`，以及 `next`：接下來要執行的指令，或本文件中說明該問題的頁面網址。`next` 不含任何機密。

@@ -46,6 +46,8 @@ sudo zeatend plan
 ```
 
 A `FAIL` line stops the install. Fix what it names and run `plan` again. A `warn` line doesn't stop the install, and each one names the command that fixes it.
+
+To apply exactly the plan you reviewed, save it with `sudo zeatend plan --output json > plan.json` and run `sudo zeatend apply --plan plan.json` in the next step. `apply` refuses when the host changed since the plan.
 </Step>
 <Step>
 ### Install the cluster

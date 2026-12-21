@@ -101,6 +101,8 @@ Ports on the server
 
 A port shown as `CLOSED` is blocked between the two servers; open it before you go on. Zeatend can't check UDP ports, so `unknown` is expected for UDP 8472.
 
+`plan` also runs checks before the join. A failed check stops both `plan` and `apply`: fix what its `fix` names and run `plan` again. The plan reflects the cluster as it was when `node add` ran, so run `node add` again if nodes or releases changed since. If this server already joined, run `apply` only to upgrade it, and don't remove its installation to join again.
+
 `zeatend apply` installs the distribution, joins the cluster and waits until the node is `Ready`:
 
 ```text

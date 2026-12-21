@@ -46,6 +46,8 @@ sudo zeatend plan
 ```
 
 出现 `FAIL` 时，安装会停止。解决该行指出的问题，再运行 `plan`。`warn` 不会阻止安装，每行警告都会给出修复命令。
+
+如果要原样应用你看过的计划，先用 `sudo zeatend plan --output json > plan.json` 保存下来，下一步再运行 `sudo zeatend apply --plan plan.json`。如果主机在生成计划后有变化，`apply` 会拒绝运行。
 </Step>
 <Step>
 ### 安装集群

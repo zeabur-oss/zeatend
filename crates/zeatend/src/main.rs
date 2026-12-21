@@ -2,9 +2,9 @@
 //! benchmark, from one configuration file.
 
 mod apply;
+mod docs;
 mod doctor;
 mod failure;
-mod guide;
 mod i18n;
 mod join;
 mod kubesolo;
@@ -38,8 +38,8 @@ use crate::failure::Failure;
 /// configuration file. A file with a `join` section joins this host to an existing K3s or RKE2
 /// cluster instead. Without a command, zeatend opens its install screens, which need a terminal.
 ///
-/// Agents and scripts: run `zeatend guide` first. It lists the steps to install, join, add a
-/// node, check and uninstall.
+/// Agents and scripts: the docs have a Markdown page for each task, listed at
+/// <https://oss.zeabur.com/llms.txt>.
 #[derive(Debug, Parser)]
 #[command(name = "zeatend", version, about)]
 struct Cli {
@@ -112,9 +112,6 @@ enum Command {
         #[arg(long)]
         node: Option<String>,
     },
-    /// Print the steps and rules for an agent: `guide` lists the topics and the rules, `guide
-    /// TOPIC` prints one. Start here without a terminal.
-    Guide(guide::GuideArgs),
     /// Add nodes to this K3s or RKE2 cluster. Run it on a server.
     Node {
         #[command(subcommand)]
@@ -394,17 +391,14 @@ async fn main() -> ExitCode {
         Err(error) => return usage_error(&error),
     };
     let format = cli.output;
-    if let Some(Command::Guide(args)) = &cli.command {
-        return guide::run(args);
-    }
     if cli.command.is_none() && !screens_have_a_terminal() {
         return match format {
             OutputFormat::Text => {
-                output::err(NO_TERMINAL);
+                output::err(docs::NO_TERMINAL);
                 ExitCode::from(Kind::NeedsInput.exit_code())
             }
             OutputFormat::Json => Failure::new(Kind::NeedsInput, NO_TERMINAL_DETAIL)
-                .then("zeatend guide")
+                .then(docs::INSTALL_WITH_COMMANDS)
                 .report(format),
         };
     }
@@ -461,7 +455,7 @@ fn usage_error(error: &clap::Error) -> ExitCode {
         error.exit();
     }
     Failure::new(Kind::InvalidCommandLine, error.to_string().trim_end())
-        .then("zeatend guide")
+        .then(docs::COMMANDS)
         .report(OutputFormat::Json)
 }
 
@@ -474,12 +468,8 @@ fn asks_for_json(args: impl IntoIterator<Item = String>) -> bool {
             .any(|pair| matches!(pair, [flag, value] if flag == "--output" && value == "json"))
 }
 
-/// What `zeatend` alone prints when the install screens have no terminal.
-const NO_TERMINAL: &str = "error: the install screens need a terminal. Run `zeatend guide` for \
-                           the commands to use instead";
 /// The same for `--output json`, as the `detail` of the failure.
-const NO_TERMINAL_DETAIL: &str =
-    "the install screens need a terminal; use a command, as `zeatend guide` shows";
+const NO_TERMINAL_DETAIL: &str = "the install screens need a terminal; use a command";
 
 /// Whether the install screens can open: a terminal on stdin and on stderr, and on stdout, which
 /// they draw on.
@@ -553,7 +543,6 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
         | Command::Plan
         | Command::Uninstall { .. }
         | Command::Doctor { .. }
-        | Command::Guide(_)
         | Command::Node { .. } => None,
     };
     let reviewed = reviewed.as_ref();
@@ -573,13 +562,7 @@ async fn run(config: &Path, command: &Command, format: OutputFormat) -> Result<(
         (Command::Apply { .. }, Document::Join(config)) => join::apply(&config, reviewed).await,
         (Command::Plan, Document::Install(config)) => apply::show_plan(&config, json).await,
         (Command::Apply { .. }, Document::Install(config)) => apply::run(&config, reviewed).await,
-        (
-            Command::Uninstall { .. }
-            | Command::Doctor { .. }
-            | Command::Guide(_)
-            | Command::Node { .. },
-            _,
-        ) => Ok(()),
+        (Command::Uninstall { .. } | Command::Doctor { .. } | Command::Node { .. }, _) => Ok(()),
     }
 }
 
