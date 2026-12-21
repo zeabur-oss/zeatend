@@ -56,9 +56,11 @@ impl From<&InstallError> for Failure {
             E::Host(HostError::Download { .. }) => (Kind::Unreachable, &[]),
             E::LegacyConfig(..) => (Kind::NeedsInput, &[docs::INSTALL_WITH_COMMANDS]),
             E::NoTerminal => (Kind::NeedsInput, &[docs::UNINSTALL]),
-            E::Plan(PlanError::NoJoinToken) => (Kind::NeedsInput, &[docs::ADD_NODES]),
-            E::NoInternalIp(_) => (Kind::NeedsInput, &[docs::ADD_NODES]),
-            E::NoPipe | E::NotJoin | E::NotNewNode(_) => (Kind::NeedsInput, &[docs::ADD_NODES]),
+            E::Plan(PlanError::NoJoinToken)
+            | E::NoInternalIp(_)
+            | E::NoPipe
+            | E::NotJoin
+            | E::NotNewNode(_) => (Kind::NeedsInput, &[docs::ADD_NODES]),
             E::UnitFailed(failure) => return failure.clone(),
             E::NotPlan { .. } | E::Stale(_) => (Kind::Failed, &["zeatend plan --output json"]),
             E::Blocked(_) | E::HostNotReady => (Kind::Failed, &["zeatend doctor"]),
