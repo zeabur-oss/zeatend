@@ -2,6 +2,14 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.2.1 (2026-12-21)
+
+### Features
+
+#### `zeatend guide` is gone; the docs are the guide
+
+Agents read the Markdown pages of the docs at https://oss.zeabur.com/llms.txt instead of `zeatend guide`. The `next` of a JSON error now holds the address of the docs page that covers the problem, and the Zeatend skill links to the pages.
+
 ## 0.2.0 (2026-12-20)
 
 ### Breaking Changes
