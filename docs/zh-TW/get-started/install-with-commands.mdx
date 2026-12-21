@@ -46,6 +46,8 @@ sudo zeatend plan
 ```
 
 出現 `FAIL` 就會停止安裝。先解決該行指出的問題，再執行一次 `plan`。`warn` 不會阻止安裝，每一行都會列出解決問題的指令。
+
+如果要原封不動套用你看過的計畫，請先用 `sudo zeatend plan --output json > plan.json` 存下來，下一步再執行 `sudo zeatend apply --plan plan.json`。如果主機在產生計畫後有變動，`apply` 會拒絕執行。
 </Step>
 <Step>
 ### 安裝叢集

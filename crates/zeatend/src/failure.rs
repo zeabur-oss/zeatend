@@ -7,17 +7,17 @@ use zeatend_host::HostError;
 pub(crate) use zeatend_host::progress::Kind;
 use zeatend_plan::PlanError;
 
-use crate::{InstallError, OutputFormat, output};
+use crate::{InstallError, OutputFormat, docs, output};
 
 /// A failed command. As JSON on stderr it is `{"kind", "detail", "next"}`; `next` never holds a
-/// secret or a link.
+/// secret.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Failure {
     /// What went wrong.
     pub kind: Kind,
     /// The message for the person or the agent.
     pub detail: String,
-    /// Commands to run next.
+    /// Commands to run next, or the address of the docs page that covers the problem.
     pub next: Vec<String>,
 }
 
@@ -30,7 +30,7 @@ impl Failure {
         }
     }
 
-    /// Adds a command to run next.
+    /// Adds a command to run next, or a docs page to read.
     pub(crate) fn then(mut self, command: &str) -> Self {
         self.next.push(command.to_owned());
         self
@@ -54,13 +54,13 @@ impl From<&InstallError> for Failure {
         use InstallError as E;
         let (kind, next): (Kind, &[&str]) = match error {
             E::Host(HostError::Download { .. }) => (Kind::Unreachable, &[]),
-            E::LegacyConfig(..) => (Kind::NeedsInput, &["zeatend guide install"]),
-            E::NoTerminal => (Kind::NeedsInput, &["zeatend guide uninstall"]),
-            E::Plan(PlanError::NoJoinToken) => (Kind::NeedsInput, &["zeatend guide join"]),
-            E::NoInternalIp(_) => (Kind::NeedsInput, &["zeatend guide add-node"]),
-            E::NoPipe | E::NotJoin | E::NotNewNode(_) => {
-                (Kind::NeedsInput, &["zeatend guide add-node"])
-            }
+            E::LegacyConfig(..) => (Kind::NeedsInput, &[docs::INSTALL_WITH_COMMANDS]),
+            E::NoTerminal => (Kind::NeedsInput, &[docs::UNINSTALL]),
+            E::Plan(PlanError::NoJoinToken)
+            | E::NoInternalIp(_)
+            | E::NoPipe
+            | E::NotJoin
+            | E::NotNewNode(_) => (Kind::NeedsInput, &[docs::ADD_NODES]),
             E::UnitFailed(failure) => return failure.clone(),
             E::NotPlan { .. } | E::Stale(_) => (Kind::Failed, &["zeatend plan --output json"]),
             E::Blocked(_) | E::HostNotReady => (Kind::Failed, &["zeatend doctor"]),
@@ -118,11 +118,10 @@ mod tests {
 
     #[test]
     fn a_failure_is_one_object_with_kind_detail_and_next() {
-        let failure =
-            Failure::new(Kind::NeedsInput, "missing --address").then("zeatend guide add-node");
+        let failure = Failure::new(Kind::NeedsInput, "missing --address").then(docs::ADD_NODES);
         assert_eq!(
             serde_json::to_string(&failure).unwrap(),
-            r#"{"kind":"needs_input","detail":"missing --address","next":["zeatend guide add-node"]}"#
+            r#"{"kind":"needs_input","detail":"missing --address","next":["https://oss.zeabur.com/docs/zeatend/operations/add-nodes.md"]}"#
         );
     }
 
@@ -153,7 +152,10 @@ mod tests {
     #[test]
     fn next_names_commands_and_no_secret() {
         let failure = Failure::from(&InstallError::NoTerminal);
-        assert_eq!(failure.next, ["zeatend guide uninstall"]);
+        assert_eq!(
+            failure.next,
+            ["https://oss.zeabur.com/docs/zeatend/operations/uninstall.md"]
+        );
         let shared = Failure::from(&InstallError::SharedToken {
             path: "/etc/zeatend.yaml".into(),
             mode: 0o644,

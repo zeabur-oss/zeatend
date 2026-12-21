@@ -33,7 +33,7 @@ use zeatend_plan::tuning::{GoMemory, MemoryPreset, OS_IDLE_BYTES};
 use zeatend_plan::uninstall::{self, Node};
 
 use crate::failure::{Failure, Kind};
-use crate::{InstallError, OutputFormat, i18n, join, load, output};
+use crate::{InstallError, OutputFormat, docs, i18n, join, load, output};
 
 /// How long the API server has to answer `/readyz`.
 const API_TIMEOUT: Duration = Duration::from_secs(30);
@@ -82,7 +82,7 @@ fn cannot_check(format: OutputFormat, detail: &str) -> ExitCode {
             ExitCode::from(Kind::CannotCheck.exit_code())
         }
         OutputFormat::Json => Failure::new(Kind::CannotCheck, detail)
-            .then("zeatend guide check")
+            .then(docs::COMMANDS)
             .report(format),
     }
 }

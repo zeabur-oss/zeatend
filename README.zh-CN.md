@@ -24,7 +24,7 @@ Zeatend 属于 Zeabur 的开源项目，目前还处在早期开发阶段。
 npx skills add zeabur-oss/zeatend
 ```
 
-这个 skill 会让 Agent 先运行 `zeatend guide`。如果你使用 Zeabur 开源版，改添加 `zeabur-oss/zeabur` 即可，它也涵盖 Zeatend。
+这个 skill 会引导 Agent 阅读文档。如果你使用 Zeabur 开源版，改添加 `zeabur-oss/zeabur` 即可，它也涵盖 Zeatend。
 
 ### 需要的主机
 

@@ -101,6 +101,8 @@ Ports on the server
 
 如果連接埠顯示 `CLOSED`，表示兩台伺服器之間的連線受阻；請先開放，再繼續操作。Zeatend 無法檢查 UDP 連接埠，所以 UDP 8472 顯示 `unknown` 是正常的。
 
+`plan` 也會在加入前執行檢查。有檢查未通過時，`plan` 和 `apply` 都會停止：先處理 `fix` 指出的問題，再執行一次 `plan`。計畫反映的是執行 `node add` 時的叢集，所以如果之後節點或版本有變動，請重新執行 `node add`。如果這台伺服器已經加入過，只有要升級時才執行 `apply`，不要為了重新加入而移除它的安裝。
+
 `zeatend apply` 會安裝發行版、加入叢集，並等待節點進入 `Ready` 狀態：
 
 ```text
