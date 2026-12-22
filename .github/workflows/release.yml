@@ -1,8 +1,8 @@
 name: Release
 
 # Tag vX.Y.Z or vX.Y.Z-<pre-release> on main: build zeatend on both architectures, create the draft
-# release with the archives and their signed checksums, and verify the draft. A maintainer
-# publishes the draft. Manual run: rehearse, which builds and publishes nothing.
+# release with the archives and their signed checksums, and verify the draft. The workflow then
+# publishes the verified release. Manual run: rehearse, which builds and publishes nothing.
 on:
   push:
     tags: ["v[0-9]*"]
@@ -135,3 +135,17 @@ jobs:
           tar -xzf "downloaded/zeatend-$VERSION-linux-${{ matrix.arch }}.tar.gz" -C unpacked
           # Outside the dev shell: the archive must run on a plain host.
           env -i unpacked/zeatend --version
+
+  publish-release:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the verified draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --tag "$VERSION" --verify-tag --draft=false

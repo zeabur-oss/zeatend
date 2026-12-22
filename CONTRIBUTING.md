@@ -67,8 +67,8 @@ A maintainer runs the Release pull request workflow (`.github/workflows/release-
 turns the change files in `.changeset/` into the next `CHANGELOG.md` section and version, and
 zeabur-oss-bot opens `chore(release): vX.Y.Z` from `release/next`. Once it is merged, the bot tags
 it, and `.github/workflows/release.yml` builds static `zeatend` binaries for x86_64 and aarch64
-Linux and leaves a draft release with them and their signed checksums. A maintainer publishes the
-draft. Running `release.yml` by hand with a version builds the binaries and publishes nothing.
+Linux, verifies the archives and signed checksums in a draft on both architectures, then
+publishes the release automatically. Running `release.yml` by hand with a version builds the binaries and publishes nothing.
 
 ## Toolchain, lints and dependencies
 
