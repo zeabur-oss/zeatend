@@ -66,7 +66,6 @@ jobs:
   # host, and the network policy test needs a policy controller that the host's kernel supports.
   # Not on pull requests: the merge queue runs it.
   cluster:
-    name: Cluster integration (${{ matrix.distribution }})
     if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
