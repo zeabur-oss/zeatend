@@ -79,6 +79,7 @@ jobs:
           retention-days: 7
 
   release:
+    name: Create draft release
     if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-26.04
@@ -111,7 +112,7 @@ jobs:
           name: Zeabur Zeatend
 
   verify:
-    name: verify (${{ matrix.arch }})
+    name: Verify draft (${{ matrix.arch }})
     needs: release
     strategy:
       fail-fast: false
@@ -137,6 +138,7 @@ jobs:
           env -i unpacked/zeatend --version
 
   publish-release:
+    name: Publish GitHub release
     needs: verify
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
