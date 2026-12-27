@@ -15,7 +15,7 @@ fmt() {
 static() {
   fmt
   shellcheck scripts/*.sh scripts/ci/*.sh scripts/hooks/pre-commit
-  jactionlint
+  arbitre
 }
 
 cargo_checks() {
