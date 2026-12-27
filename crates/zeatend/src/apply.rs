@@ -169,10 +169,7 @@ async fn run_cluster(
     let messages = i18n::messages();
     steps.start(Step::WaitReady)?;
     output::note(&(messages.waiting_for_node)(&name));
-    kubectl.wait_ready(Duration::from_mins(10)).await?;
-    if restarted {
-        crate::join::wait_node_ready(&kubectl, &name, Some(install.unit())).await?;
-    }
+    wait_server_ready(&kubectl, &name, restarted.then(|| install.unit())).await?;
     if let Some(iface) = &plan.canal_iface {
         roll_canal(&kubectl, iface).await?;
     }
@@ -207,6 +204,15 @@ async fn run_cluster(
         add_nodes: true,
     }));
     Ok(())
+}
+
+async fn wait_server_ready(
+    kubectl: &Kubectl,
+    name: &str,
+    restarted: Option<&str>,
+) -> Result<(), InstallError> {
+    kubectl.wait_ready(Duration::from_mins(10)).await?;
+    crate::join::wait_node_ready(kubectl, name, restarted).await
 }
 
 /// Waits until Canal's `ConfigMap` names `iface`, rolls the `rke2-canal` `DaemonSet` when its pods
@@ -848,6 +854,33 @@ mod tests {
     use zeatend_plan::precondition::Stale;
 
     use super::*;
+
+    #[tokio::test]
+    async fn an_active_server_still_waits_for_its_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("kubectl");
+        let script = r#"#!/bin/sh
+case "$2 $3" in
+    "get --raw=/readyz") echo ok ;;
+    "get node") echo "$4" > "${1#--kubeconfig=}"; cat "$0.json" ;;
+    *) exit 1 ;;
+esac
+"#;
+        files::write(&binary, 0o755, script.as_bytes()).unwrap();
+        fs::write(
+            binary.with_extension("json"),
+            include_bytes!("../fixtures/node.json"),
+        )
+        .unwrap();
+        let queried = dir.path().join("queried");
+        let kubectl = Kubectl::new(binary, &queried);
+        let waiting = wait_server_ready(&kubectl, "k3s-1", None);
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read_to_string(queried).unwrap(), "k3s-1\n");
+    }
 
     #[tokio::test]
     async fn a_missing_binary_is_outdated() {

@@ -73,6 +73,8 @@ sudo rm /usr/local/bin/zeatend
 
 ## 解除安裝中途停止時
 
+停止節點前，Zeatend 會檢查磁碟區原本的資料夾，以及解除安裝時暫存資料的目錄。若有一處無法檢查，請先依照錯誤訊息排除檔案系統的問題，再執行一次 `uninstall`。
+
 `uninstall` 可以安全地再次執行。遇到以下情況時，指令不會移除任何項目，並會說明原因：
 
 - 有安裝作業正在 `zeatend-install-*` 單元中執行。請等作業結束，或用 `systemctl stop` 停止，再重新執行 `uninstall`。

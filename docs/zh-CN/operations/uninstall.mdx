@@ -73,6 +73,8 @@ sudo rm /usr/local/bin/zeatend
 
 ## 卸载停止时
 
+Zeatend 在停止节点之前，会检查卷的原目录和卸载时存放卷的临时目录。如果其中一个目录无法检查，请根据提示解决文件系统问题，然后重新运行 `uninstall`。
+
 可以安全地再次运行 `uninstall`。遇到以下情况，命令不会移除任何内容，并会说明原因：
 
 - 有安装正在 `zeatend-install-*` 单元中运行。等待安装结束，或用 `systemctl stop` 停止安装，再运行 `uninstall`。

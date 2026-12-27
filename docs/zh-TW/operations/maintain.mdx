@@ -81,6 +81,8 @@ sudo zeatend apply
 
 安裝計畫的第一行會列出要安裝的版本。`apply` 會安裝該版本、重新啟動服務，並等待節點進入 `Ready` 狀態。等目前的伺服器進入 `Ready` 狀態後，再升級下一台。
 
+再次執行 `apply` 時，即使服務不必重新啟動，Zeatend 仍會等節點進入 `Ready` 狀態。就算 `kubectl` 沒有回應，每項就緒檢查最多也只等 10 分鐘。
+
 </Step>
 <Step>
 

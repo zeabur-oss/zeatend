@@ -62,16 +62,7 @@ pub(crate) async fn run(
         .filter(|r| pending(root, r))
         .map(Remove::path)
         .collect();
-    let volumes: Vec<&str> = plan
-        .volumes
-        .iter()
-        .filter(|v| volumes::present(root, **v))
-        .map(|v| v.path)
-        .collect();
-    let stashed = plan
-        .volumes
-        .iter()
-        .any(|v| v.stash.is_some_and(|s| exists(root, s)));
+    let (volumes, stashed) = volumes::inspect(root, &plan.volumes, delete_volumes)?;
     let kept_configs: Vec<&str> = std::iter::once(load::DEFAULT_CONFIG)
         .filter(|path| exists(root, path))
         .collect();
@@ -240,14 +231,20 @@ fn io(path: impl AsRef<Path>) -> impl FnOnce(std::io::Error) -> HostError {
     move |source| HostError::Io { path, source }
 }
 
+fn metadata(path: &Path) -> Result<Option<fs::Metadata>, HostError> {
+    match path.symlink_metadata() {
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io(path)(e)),
+    }
+}
+
 /// Removes a file, or a directory with everything in it. A missing path is not an error.
 fn remove_tree(path: &Path) -> Result<(), InstallError> {
-    match path.symlink_metadata() {
-        Ok(meta) if meta.is_dir() => {
-            fs::remove_dir_all(path).map_err(io(path))?;
-        }
-        Ok(_) => files::remove(path)?,
-        Err(_) => {}
+    match metadata(path)? {
+        Some(meta) if meta.is_dir() => fs::remove_dir_all(path).map_err(io(path))?,
+        Some(_) => files::remove(path)?,
+        None => {}
     }
     Ok(())
 }
@@ -378,6 +375,35 @@ mod tests {
     }
 
     #[test]
+    fn conflicting_volume_paths_are_detected_before_stopping_the_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, &format!("{K3S_LOCAL_PATH}/new"));
+        touch(root, "/var/lib/rancher/.zeatend-kept-k3s-storage/old");
+        let volumes = K3S_SERVER.volumes();
+        assert!(matches!(
+            volumes::inspect(root, &volumes, false),
+            Err(InstallError::StashExists { .. })
+        ));
+        assert_eq!(
+            volumes::inspect(root, &volumes, true).unwrap(),
+            (vec![K3S_LOCAL_PATH], true)
+        );
+    }
+
+    #[test]
+    fn a_failed_lookup_is_not_a_missing_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "/var/lib/rancher");
+        let volumes = K3S_SERVER.volumes();
+        assert!(volumes::inspect(root, &volumes, false).is_err());
+        assert!(volumes::stash(root, &volumes).is_err());
+        assert!(volumes::restore(root, &volumes).is_err());
+        assert!(volumes::delete(root, &volumes).is_err());
+    }
+
+    #[test]
     fn volumes_from_an_uninstall_that_stopped_are_put_back() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -386,7 +412,10 @@ mod tests {
             "/var/lib/rancher/.zeatend-kept-k3s-storage/pvc-1/data",
         );
         let leftovers = uninstall::plan(Vec::new());
-        assert!(leftovers.volumes.iter().any(|v| volumes::present(root, *v)));
+        assert_eq!(
+            volumes::inspect(root, &leftovers.volumes, false).unwrap(),
+            (vec![K3S_LOCAL_PATH], true)
+        );
         clean(root, &leftovers, false, "/nothing");
         assert!(exists(root, &format!("{K3S_LOCAL_PATH}/pvc-1/data")));
     }

@@ -81,6 +81,8 @@ sudo zeatend apply
 
 The plan's first line names the release it installs. `apply` installs it, restarts the service and waits until the node is `Ready`. Wait for each server to be `Ready` before you upgrade the next.
 
+If you run `apply` again and the service needs no restart, Zeatend still waits for the node to be `Ready`. Each readiness check has a ten-minute limit, even if `kubectl` stops responding.
+
 </Step>
 <Step>
 

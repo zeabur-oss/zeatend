@@ -1,7 +1,7 @@
 //! The cluster, through the `kubectl` and admin kubeconfig of K3s, RKE2 or `KubeSolo`.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use zeatend_plan::cluster::Distribution;
@@ -139,8 +139,7 @@ impl Kubectl {
         .map(drop)
     }
 
-    /// Waits for the API server to answer `/readyz`. Each try waits at most 10 s for an answer,
-    /// so this returns at most 10 s after `timeout`.
+    /// Waits up to `timeout` for the API server to answer `/readyz`.
     ///
     /// # Errors
     ///
@@ -190,31 +189,47 @@ pub async fn poll<E>(
 where
     E: From<HostError> + std::fmt::Display,
 {
-    let start = Instant::now();
-    loop {
-        let last = match ready().await {
-            Ok(true) => return Ok(()),
-            Ok(false) => None,
-            Err(e) => Some(e),
-        };
-        if start.elapsed() >= timeout {
+    let mut last = None;
+    let check = async {
+        loop {
+            last = match ready().await {
+                Ok(true) => return,
+                Ok(false) => None,
+                Err(e) => Some(e),
+            };
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    };
+    tokio::time::timeout(timeout, check)
+        .await
+        .map_err(|_elapsed| {
             let mut reason = format!("not done after {} s", timeout.as_secs());
             if let Some(e) = last {
                 reason = format!("{reason}: {e}");
             }
-            return Err(HostError::Command {
+            HostError::Command {
                 command: format!("waiting for {what}"),
                 reason,
             }
-            .into());
-        }
-        tokio::time::sleep(Duration::from_secs(3)).await;
-    }
+            .into()
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_check_that_never_returns_cannot_outlive_the_wait() {
+        let wait = poll(Duration::from_millis(10), "the widget", async || {
+            std::future::pending::<Result<bool, HostError>>().await
+        });
+        let error = tokio::time::timeout(Duration::from_secs(1), wait)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("waiting for the widget"));
+    }
 
     #[tokio::test]
     async fn a_timeout_reports_the_last_error() {

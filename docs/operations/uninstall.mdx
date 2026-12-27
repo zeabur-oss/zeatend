@@ -73,6 +73,8 @@ sudo rm /usr/local/bin/zeatend
 
 ## If uninstall stops
 
+Before stopping the node, Zeatend checks both the original volume folder and the temporary folder it uses during removal. If it cannot check either location, fix the reported file system error and run `uninstall` again.
+
 `uninstall` is safe to run again. It removes nothing and names the reason when:
 
 - An install runs in a `zeatend-install-*` unit. Wait for it to end, or stop it with `systemctl stop`, then run `uninstall` again.

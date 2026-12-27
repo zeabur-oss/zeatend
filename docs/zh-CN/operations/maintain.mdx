@@ -81,6 +81,8 @@ sudo zeatend apply
 
 安装计划的第一行会显示要安装的版本。`apply` 会安装该版本、重启服务，并等待节点达到 `Ready` 状态。当前服务器节点达到 `Ready` 状态后，再升级下一台。
 
+重新运行 `apply` 时，如果服务无需重启，Zeatend 也会等到节点处于 `Ready` 状态。每项就绪检查最多等待 10 分钟，`kubectl` 无响应时也一样。
+
 </Step>
 <Step>
 

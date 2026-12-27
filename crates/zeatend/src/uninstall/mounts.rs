@@ -34,6 +34,7 @@ pub(super) fn volume_mounts(
         .flat_map(|volume| {
             let mut points = mounts_under(mounts, volume.path);
             if let Some(stash) = volume.stash {
+                points.extend(mounts_under(mounts, stash));
                 let top = Path::new(stash).parent();
                 points.extend(
                     Path::new(volume.path)
@@ -138,6 +139,21 @@ mod tests {
             runtime_mounts(mounts),
             ["/var/lib/kubesolo/containerd/a/rootfs"]
         );
+    }
+
+    #[test]
+    fn a_mount_in_stashed_storage_stops_the_uninstall() {
+        let volumes = Node::new(Distribution::K3s, Role::Server, false).volumes();
+        let stash = "/var/lib/rancher/.zeatend-kept-k3s-storage";
+        for mount in [stash.to_owned(), format!("{stash}/pvc-1")] {
+            let mounts = format!("/dev/sdb1 {mount} ext4 rw 0 0\n");
+            for delete in [false, true] {
+                assert_eq!(
+                    volume_mounts(&mounts, &volumes, delete),
+                    [(mount.clone(), K3S_LOCAL_PATH)]
+                );
+            }
+        }
     }
 
     #[test]
