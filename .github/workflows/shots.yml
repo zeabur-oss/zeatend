@@ -35,7 +35,7 @@ jobs:
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
       # No build cache: a cache restored into a run that pushes to the release branch could poison it.
       - run: nix develop --command cargo nextest run -p zeatend --locked --run-ignored only draw_the_pictures_in_docs
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app
         with:
           client-id: ${{ vars.ZEABUR_OSS_BOT_CLIENT_ID }}
