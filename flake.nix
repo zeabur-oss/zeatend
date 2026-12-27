@@ -64,6 +64,8 @@
               kubectl
               # The test JWT issuer's certificates
               openssl
+              # The proxy that holds a download open
+              socat
             ];
 
             env = {
