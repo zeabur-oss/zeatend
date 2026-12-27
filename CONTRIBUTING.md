@@ -28,7 +28,7 @@ The dev shell installs a pre-commit hook that runs the format checks (`scripts/c
 Underneath:
 
 ```sh
-scripts/ci/lint.sh static   # cargo fmt, nixfmt, shellcheck, jactionlint
+scripts/ci/lint.sh static   # cargo fmt, nixfmt, shellcheck, arbitre
 cargo lint                                   # clippy, all targets and features, -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --locked
 cargo nextest run --workspace --all-features --locked --no-tests=warn
