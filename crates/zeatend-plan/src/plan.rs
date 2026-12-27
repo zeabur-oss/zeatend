@@ -47,6 +47,9 @@ pub struct Facts {
     /// What an earlier `apply` or `join` recorded on the host.
     #[serde(skip)]
     pub record: Option<Record>,
+    /// The release reported by the installed binary.
+    #[serde(skip)]
+    pub installed: Option<String>,
     /// The Kubernetes version the cluster's API server reports, when the cluster answers.
     #[serde(skip)]
     pub kubernetes: Option<Kubernetes>,
@@ -343,6 +346,7 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     host_files.extend(facts.apparmor_profile());
     host_files.push(facts.inotify_sysctl());
     upgrade::check_release(
+        facts.installed.as_deref(),
         facts.record.as_ref(),
         config.distribution,
         release.version(),
@@ -578,6 +582,7 @@ mod tests {
             node_ips: vec!["10.0.0.5".to_owned()],
             external_ips: Vec::new(),
             record: None,
+            installed: None,
             kubernetes: None,
             apparmor_restricts_unconfined: false,
             inotify_max_user_watches: 0,
@@ -654,6 +659,24 @@ mod tests {
         assert!(!canal.contains("eth1"), "{canal}");
         // Canal moves back to the default route.
         assert_eq!(cleared.canal_iface.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn an_interrupted_upgrade_uses_the_installed_release() {
+        let old = "v1.36.5+k3s1";
+        let new = "v1.36.6+k3s1";
+        let host = Facts {
+            record: Some(Record::new(Distribution::K3s, old)),
+            installed: Some(new.to_owned()),
+            ..facts()
+        };
+        let request = |version: &str| plan(&config(&format!("version: {version}")), &host);
+        assert!(
+            matches!(request(old), Err(PlanError::Downgrade { installed, .. }) if installed == new)
+        );
+        let retry = request(new).unwrap();
+        assert_eq!(retry.release.version(), new);
+        assert_eq!(retry.facts.record, host.record);
     }
 
     #[test]

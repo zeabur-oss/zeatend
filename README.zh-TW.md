@@ -95,7 +95,7 @@ K3s v1.37.4+k3s1 已經在 vps-1 上執行。
 
 畫面會顯示主機資訊和檢查結果，讓你選擇發行版，填寫 API 伺服器的位址、DNS 名稱和節點名稱，最後顯示安裝計畫。你的選擇會寫進 `/etc/zeatend/config.yaml`，安裝過程和 `zeatend apply` 相同。所有畫面在 80x24 和 120x36 下的樣子都放在 [docs/screens](docs/screens)。語言跟主機檢查一樣取自語系設定，按 F2 可以切換。Linux 主控台這類無法顯示中文的終端機，會改用英文和 ASCII 邊框。
 
-不開啟畫面時，`zeatend` 會讀取一個設定檔（預設是 `/etc/zeatend/config.yaml`），安裝依 CIS 基準強化的 K3s、RKE2 或 KubeSolo：
+不開啟畫面時，`zeatend` 會讀取一個設定檔（預設是 `/etc/zeatend/config.yaml`），安裝 K3s、RKE2 或 KubeSolo。Zeatend 只會依照 CIS 基準強化 K3s 和 RKE2 的安全性。
 
 ```yaml
 distribution: k3s # k3s（預設）、rke2 或 kubesolo
@@ -130,7 +130,7 @@ apiServer:
 在伺服器節點上，zeatend 會把它寫成檔案交給 API 伺服器。欄位由 Kubernetes 在 API 伺服器啟動或重新讀取檔案時檢查。在 K3s 和 RKE2 上，如果設定裡沒有 `anonymous`，zeatend 會加上 `anonymous: {enabled: false}`，匿名請求就維持關閉。改了設定之後，下一次 `apply` 就會生效。
 
 - `zeatend plan` 顯示 `apply` 會安裝哪些東西，並執行主機檢查；加上 `--output json` 會以 JSON 輸出計畫。
-- `zeatend apply` 負責安裝，或讓現有的安裝符合設定檔。重複執行也沒有問題。`apply --plan <檔案>` 會套用 `plan --output json` 寫進檔案的計畫；如果計畫要寫入的檔案、安裝的版本或安裝紀錄在那之後有了變化，就不會做任何變更。
+- `zeatend apply` 負責安裝，或讓現有的安裝符合設定檔。重複執行也沒有問題。`apply --plan <檔案>` 會套用 `plan --output json` 寫進檔案的計畫。Zeatend 會比對計畫中的檔案、版本和安裝紀錄。就算預定移除的檔案已經刪除，也能再執行一次。映像檔倉庫的密碼以目前的密碼檔為準。
 - `zeatend uninstall` 移除 K3s、RKE2 或 KubeSolo，以及 zeatend 寫入的檔案。它會先列出要移除和保留的項目，並詢問是否繼續（`--yes` 可以略過詢問）。除非加上 `--delete-volumes`，磁碟區都會保留。
 
 在使用 systemd 的主機上，`apply` 會在暫時性單元 `zeatend-install-<id>.service` 裡執行安裝，並顯示進度。SSH 連線中斷後，安裝不會停止。再執行一次 `sudo zeatend apply` 就能接著檢視：安裝單元執行期間，`apply` 會從 journal 顯示這個單元的進度，不會另外開始新的安裝。完整輸出可以用 `journalctl -u 'zeatend-install-*'` 檢視。`apply --foreground` 不建立單元，直接在目前的 zeatend 裡執行安裝，`apply --output json` 則以 JSON 逐行輸出進度。

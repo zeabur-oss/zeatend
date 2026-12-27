@@ -60,7 +60,7 @@ pub(super) fn describe(check: &Check) -> ResultLine {
         Topic::Release => REFRESH,
         Topic::Storage => "Review the storage requirements before adding workloads.",
         Topic::Iptables => "Check iptables-save and the host firewall rules.",
-        Topic::Localhost => "Add an IPv4 loopback entry for localhost.",
+        Topic::Localhost => crate::i18n::messages().localhost_fix,
         Topic::DnsSearch => "Check the search domains in /etc/resolv.conf.",
         Topic::HighAvailability => "Plan an odd number of etcd members.",
         Topic::NodeName => "Choose a unique host.nodeName.",
@@ -334,6 +334,16 @@ mod tests {
     use zeatend_plan::config::JoinCluster;
 
     use super::*;
+
+    #[test]
+    fn the_localhost_fix_names_the_ipv6_mapping() {
+        let check = Finding::LocalhostIpv4.into();
+        assert!(describe(&check).fix.contains("::1 localhost"));
+        for lang in crate::i18n::Lang::ALL {
+            assert!(lang.messages().localhost_fix.contains("::1 localhost"));
+            assert!((lang.messages().finding)(&check.finding).contains("::1 localhost"));
+        }
+    }
 
     #[test]
     fn only_the_same_unfinished_join_can_resume_before_credentials_exist() {

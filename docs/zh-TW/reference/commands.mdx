@@ -19,13 +19,15 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 
 如果節點要加入叢集，`plan` 也會測量到伺服器的往返時間，並檢查這台伺服器能連到對方的哪些連接埠。
 
+JSON 計畫在計算映像檔倉庫設定檔的雜湊值時，會略過密碼。即使只換了密碼，計畫仍可能列出要更新的檔案。`apply` 會從 `passwordFile` 讀取目前的密碼。
+
 ## zeatend apply
 
 安裝，或依設定調整既有安裝，可以安全地重複執行。如果主機檢查出現 `FAIL`，就會在變更任何內容之前停止。
 
 | 旗標 | 說明 |
 | --- | --- |
-| `--plan <file>` | 套用 `plan --output json` 寫入檔案的安裝計畫。如果安裝計畫要寫入的檔案、已安裝的發行版本或安裝紀錄在產生計畫後有變動，就不會變更任何內容。舊版 Zeatend 產生的計畫檔會被拒絕，請重新執行 `zeatend plan --output json`。 |
+| `--plan <file>` | 套用審閱過的計畫。檔案、已安裝的版本和安裝紀錄必須符合審閱時的狀態，或是套用後的結果。預定移除的檔案已經刪除也可以繼續。如果改過檔案內容，請重新產生計畫並確認。 |
 | `--foreground` | 在目前的處理程序中安裝，不使用 systemd 單元。工作階段結束時，安裝也會停止。 |
 | `--output json` | 以 JSON lines 輸出進度。 |
 
@@ -67,7 +69,7 @@ description: 各個 zeatend 指令的用途、旗標與結束碼。
 | 旗標 | 說明 |
 | --- | --- |
 | `--yes`, `-y` | 不詢問就移除。沒有終端機時必須使用。 |
-| `--delete-volumes` | 同時移除磁碟區：K3s 和 KubeSolo 的 local-path 儲存空間、`/var/lib/zeabur/storage` 與 `/var/lib/longhorn`。 |
+| `--delete-volumes` | 刪除 local-path 磁碟區。偵測到發行版時，也會移除 `/var/lib/zeabur/storage` 和 `/var/lib/longhorn`。 |
 
 ## JSON 輸出
 

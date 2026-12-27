@@ -349,6 +349,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
     cluster.proxy.clone_from(&config.proxy);
 
     upgrade::check_release(
+        facts.facts.installed.as_deref(),
         facts.facts.record.as_ref(),
         distribution.into(),
         &cluster.version,
@@ -489,6 +490,7 @@ mod tests {
                 node_ips: vec!["10.0.0.6".to_owned(), "fd00::6".to_owned()],
                 external_ips: Vec::new(),
                 record: None,
+                installed: None,
                 kubernetes: None,
                 apparmor_restricts_unconfined: false,
                 inotify_max_user_watches: 0,
@@ -506,6 +508,22 @@ mod tests {
 
     fn findings(plan: &JoinPlan) -> Vec<&Finding> {
         plan.findings.iter().map(|c| &c.finding).collect()
+    }
+
+    #[test]
+    fn a_worker_checks_the_binary_even_without_a_record() {
+        let mut host = facts(&[500]);
+        host.facts.installed = Some("v1.37.4+rke2r2".to_owned());
+        let old = config("version: v1.37.4+rke2r1\n");
+        assert!(matches!(
+            plan(&old, &host),
+            Err(PlanError::Downgrade { .. })
+        ));
+        let retry = config("version: v1.37.4+rke2r2\n");
+        assert_eq!(
+            plan(&retry, &host).unwrap().cluster.version,
+            "v1.37.4+rke2r2"
+        );
     }
 
     #[test]

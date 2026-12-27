@@ -569,21 +569,66 @@ pub fn removed(found: &[String], files: &[HostFile]) -> Vec<String> {
         .collect()
 }
 
+/// The registry settings in a plan digest, without passwords.
+/// Returns `None` for a file whose credentials cannot be separated.
+#[must_use]
+pub fn review_yaml(text: &str) -> Option<String> {
+    let mut file: Registries = serde_saphyr::from_str(text).ok()?;
+    for config in file.configs.values_mut() {
+        if let Some(auth) = &mut config.auth {
+            auth.password.clear();
+        }
+    }
+    serde_json::to_string(&file).ok()
+}
+
+/// Keep the user name from each Basic header that `host_settings` wrote.
+#[must_use]
+pub fn review_toml(text: &str) -> Option<String> {
+    let mut result = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') || trimmed.is_empty() || trimmed.starts_with('#') {
+            result.push_str(line);
+        } else {
+            let (key, value) = trimmed.split_once('=')?;
+            match key.trim() {
+                "server" | "ca" | "capabilities" | "override_path" => result.push_str(line),
+                "Authorization" => {
+                    let encoded = value.trim().strip_prefix("\"Basic ")?.strip_suffix('"')?;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(encoded)
+                        .ok()?;
+                    let (user, _) = std::str::from_utf8(&bytes).ok()?.split_once(':')?;
+                    result.push_str("Authorization = ");
+                    result.push_str(user);
+                }
+                _ => return None,
+            }
+        }
+        result.push('\n');
+    }
+    Some(result)
+}
+
 /// K3s's and RKE2's `registries.yaml`.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Registries {
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     mirrors: BTreeMap<String, Mirror>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     configs: BTreeMap<String, RegistryConfig>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Mirror {
     endpoint: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RegistryConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     auth: Option<Auth>,
@@ -591,13 +636,15 @@ struct RegistryConfig {
     tls: Option<Tls>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Auth {
     username: String,
     password: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Tls {
     ca_file: String,
 }
@@ -718,6 +765,27 @@ registryHosts:
     passwordFile: /etc/zeatend/harbor-password
     caFile: /etc/zeatend/harbor-ca.pem
 ";
+
+    #[test]
+    fn review_keeps_the_mirror_but_omits_its_password() {
+        let mut given = Given::parse(HARBOR);
+        let review = |given: &Given| {
+            let files = given.files(Distribution::KubeSolo);
+            let mirror = files
+                .iter()
+                .find(|file| file.path.ends_with("docker.io/hosts.toml"))
+                .unwrap();
+            review_toml(&mirror.content).unwrap()
+        };
+        let original = review(&given);
+        assert!(original.contains("harbor.example.com/v2/docker-hub"));
+        assert!(original.contains("robot$pull"));
+        given
+            .passwords
+            .insert("harbor.example.com".to_owned(), Password("new".to_owned()));
+        assert_eq!(review(&given), original);
+        assert_eq!(review_toml("Authorization = \"Basic incomplete\""), None);
+    }
 
     #[test]
     fn kubesolo_gets_a_hosts_toml_with_credentials_a_ca_an_override_path_and_a_default() {

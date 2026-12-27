@@ -37,6 +37,7 @@ pub async fn read(interface: Option<&str>) -> Result<Facts, HostError> {
         node_ips: internal,
         external_ips: external,
         record: None,
+        installed: None,
         kubernetes: None,
         apparmor_restricts_unconfined: fs::read_to_string(RESTRICT_UNCONFINED)
             .is_ok_and(|v| v.trim() == "1"),

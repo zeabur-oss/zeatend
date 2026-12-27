@@ -83,6 +83,8 @@ sudo zeatend apply
 
 重新运行 `apply` 时，如果服务无需重启，Zeatend 也会等到节点处于 `Ready` 状态。每项就绪检查最多等待 10 分钟，`kubectl` 无响应时也一样。
 
+升级中断后，用同一版本重新运行 `apply`，成功后会更新安装记录。Zeatend 判断是否降级时，先看服务器上已安装的程序报告的版本，读不到时才用安装记录。发现 RKE2 服务端或工作节点缺少 systemd 服务文件时，Zeatend 会重新解压安装包。
+
 </Step>
 <Step>
 

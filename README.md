@@ -115,8 +115,8 @@ changes it. A terminal that cannot show Chinese, such as the Linux console, gets
 ASCII borders.
 
 Without the screens, `zeatend` reads one configuration file,
-`/etc/zeatend/config.yaml` by default, and installs K3s, RKE2 or KubeSolo hardened to the CIS
-benchmark:
+`/etc/zeatend/config.yaml` by default, and installs K3s, RKE2 or KubeSolo.
+Zeatend applies CIS hardening to K3s and RKE2 only.
 
 ```yaml
 distribution: k3s # k3s (default), rke2 or kubesolo
@@ -168,9 +168,10 @@ off. A changed configuration takes effect on the next `apply`.
 - `zeatend plan` shows what `apply` would install and runs the host checks; `--output json` prints
   the plan as JSON.
 - `zeatend apply` installs, or brings an install in line with the configuration. It is safe to
-  run again. `apply --plan <file>` applies the plan that `plan --output json` wrote to the file, and
-  changes nothing when a file it writes, the installed release or the install record changed
-  since.
+  run again. `apply --plan <file>` applies the plan that `plan --output json` wrote to the file.
+  Zeatend checks the files, release and install record against the plan.
+  You can retry after a planned removal.
+  Registry passwords come from the current password files.
 - `zeatend uninstall` removes K3s, RKE2 or KubeSolo and the files zeatend wrote. It shows what it
   removes and keeps, and asks first (`--yes` skips the question). Volumes stay unless you add
   `--delete-volumes`.

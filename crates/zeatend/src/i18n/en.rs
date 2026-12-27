@@ -13,6 +13,8 @@ use zeatend_plan::tuning::MemoryPreset;
 use super::{Joined, Key, Messages, Ready, Screen, Screens, gib};
 
 pub(super) const MESSAGES: Messages = Messages {
+    about: "Install K3s, RKE2 or KubeSolo on this Linux host from one configuration file. Zeatend applies CIS hardening to K3s and RKE2 only. A file with a join section joins this host to an existing K3s or RKE2 cluster. Without a command, zeatend opens its install screens, which need a terminal.",
+    localhost_fix: "Add `::1 localhost` to /etc/hosts.",
     checking_host: "Checking the host",
     apply_stops: "apply stops at these checks; fix what failed first.",
     host_not_ready: "the host is not ready; fix what failed and run apply again",

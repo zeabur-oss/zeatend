@@ -11,6 +11,8 @@ use zeatend_plan::steps::Step;
 use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
+    about: "用一份設定檔在這台 Linux 主機上安裝 K3s、RKE2 或 KubeSolo。Zeatend 只會依照 CIS 基準強化 K3s 和 RKE2 的安全性。設定檔有 join 區段時，這台主機會加入現有的 K3s 或 RKE2 叢集。在終端機中省略子命令，就會開啟安裝畫面。",
+    localhost_fix: "請在 /etc/hosts 加上 `::1 localhost`。",
     checking_host: "正在檢查主機",
     apply_stops: "apply 會在這些檢查停止，請先修正失敗的項目。",
     host_not_ready: "主機尚未就緒，請修正失敗的項目，再執行一次 apply",

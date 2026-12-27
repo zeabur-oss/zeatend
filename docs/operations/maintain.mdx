@@ -83,6 +83,8 @@ The plan's first line names the release it installs. `apply` installs it, restar
 
 If you run `apply` again and the service needs no restart, Zeatend still waits for the node to be `Ready`. Each readiness check has a ten-minute limit, even if `kubectl` stops responding.
 
+If an upgrade stops, run `apply` again with the same release. Zeatend checks for downgrades against the installed binary and uses the record only if the binary reports no release. A successful run updates the record. If the RKE2 server or agent unit is missing, Zeatend extracts the release again.
+
 </Step>
 <Step>
 
