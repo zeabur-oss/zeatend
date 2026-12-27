@@ -173,10 +173,11 @@ fn kubeconfig_yaml(name: &str) -> Result<Option<String>, InstallError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(InstallError::io(path)(e)),
     };
-    let admin: Kubeconfig = serde_saphyr::from_str(&text).map_err(|e| HostError::Parse {
-        what: ADMIN_KUBECONFIG.to_owned(),
-        reason: e.to_string(),
-    })?;
+    let admin: Kubeconfig =
+        zeatend_plan::config::from_yaml(&text).map_err(|e| HostError::Parse {
+            what: ADMIN_KUBECONFIG.to_owned(),
+            reason: e.to_string(),
+        })?;
     let config = zeatend_plan::kubesolo::kubeconfig(&admin, name)?;
     let yaml = serde_saphyr::to_string(&config).map_err(|e| InstallError::Serialize {
         what: KUBECONFIG,

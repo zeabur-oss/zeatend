@@ -25,7 +25,8 @@ pub fn write(path: &Path, mode: u32, content: &[u8]) -> Result<bool, HostError> 
 }
 
 /// Writes a temporary file next to `path` with `mode`, fills it with `content`, and renames it to
-/// `path`, so a reader sees the old file or the new one.
+/// `path`, so a reader sees the old file or the new one. A file or link that is already at the
+/// temporary name is removed first.
 fn replace(
     path: &Path,
     mode: u32,
@@ -37,10 +38,10 @@ fn replace(
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let temp = dir.join(format!(".{name}.zeatend"));
+    remove(&temp)?;
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(mode)
         .open(&temp)
         .map_err(HostError::io(&temp))?;
@@ -167,6 +168,29 @@ mod tests {
         assert!(read_secret(&path).is_err());
         assert!(write(&path, 0o600, b"y").unwrap());
         assert_eq!(read_secret(&path).unwrap(), b"y");
+    }
+
+    #[test]
+    fn a_file_at_the_temporary_name_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        let temp = dir.path().join(".config.yaml.zeatend");
+
+        let target = dir.path().join("target");
+        fs::write(&target, "kept").unwrap();
+        std::os::unix::fs::symlink(&target, &temp).unwrap();
+        write(&path, 0o600, b"secret").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"kept");
+        assert!(fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(read_secret(&path).unwrap(), b"secret");
+
+        fs::write(&temp, "").unwrap();
+        let mut open = File::open(&temp).unwrap();
+        write(&path, 0o600, b"secret 2").unwrap();
+        let mut seen = String::new();
+        std::io::Read::read_to_string(&mut open, &mut seen).unwrap();
+        assert_eq!(seen, "");
+        assert_eq!(read_secret(&path).unwrap(), b"secret 2");
     }
 
     #[test]
