@@ -198,27 +198,41 @@ fn unit_names(listed: &str) -> Vec<String> {
 ///
 /// When `systemd-run` fails, for example because a unit of that name exists.
 pub async fn run_transient(transient: &Transient<'_>) -> Result<(), HostError> {
-    let unit_arg = format!("--unit={}", transient.unit);
-    let description_arg = format!("--description={}", transient.description);
-    let dir_arg = format!("--working-directory={}", transient.dir);
-    let env_args: Vec<String> = transient
-        .env
-        .iter()
-        .map(|e| format!("--setenv={e}"))
-        .collect();
-    let mut args = vec![
-        unit_arg.as_str(),
-        description_arg.as_str(),
-        dir_arg.as_str(),
-        "--no-block",
-        "--collect",
-        "--quiet",
-    ];
-    args.extend(env_args.iter().map(String::as_str));
-    args.push("--");
-    let command: Vec<String> = transient.command.iter().map(|a| literal(a)).collect();
-    args.extend(command.iter().map(String::as_str));
+    let args = transient_args(transient);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     cmd::run("systemd-run", &args, None).await.map(drop)
+}
+
+/// The arguments of `systemd-run` for `transient`.
+fn transient_args(transient: &Transient<'_>) -> Vec<String> {
+    let mut args = vec![
+        format!("--unit={}", transient.unit),
+        format!("--description={}", transient.description),
+        format!("--working-directory={}", transient.dir),
+        format!("--property=EnvironmentFile={}", transient.env_file),
+        "--no-block".to_owned(),
+        "--collect".to_owned(),
+        "--quiet".to_owned(),
+        "--".to_owned(),
+    ];
+    args.extend(transient.command.iter().map(|arg| literal(arg)));
+    args
+}
+
+/// The content of an environment file that sets each name to its value.
+///
+/// Text in single quotes is literal in such a file (systemd.exec(5), `EnvironmentFile=`), and
+/// quoted parts next to each other are one value, so a single quote goes into double quotes.
+#[must_use]
+pub fn environment_file(env: &[(&str, String)]) -> String {
+    let mut file = String::new();
+    for (name, value) in env {
+        file.push_str(name);
+        file.push_str("='");
+        file.push_str(&value.replace('\'', r#"'"'"'"#));
+        file.push_str("'\n");
+    }
+    file
 }
 
 /// `arg` with each `$` doubled. systemd expands `$NAME` and `${NAME}` in the command of a
@@ -237,8 +251,9 @@ pub struct Transient<'a> {
     pub description: &'a str,
     /// The absolute working directory of the command.
     pub dir: &'a str,
-    /// `NAME=value` entries for the unit's environment, which starts empty.
-    pub env: &'a [String],
+    /// The absolute path of the file with the unit's environment, from [`environment_file`].
+    /// It is not an argument, because a proxy's URL can hold a password.
+    pub env_file: &'a str,
     /// The program and its arguments, passed as they are.
     pub command: &'a [&'a str],
 }
@@ -246,6 +261,43 @@ pub struct Transient<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_transient_unit_names_its_environment_file() {
+        assert_eq!(
+            transient_args(&Transient {
+                unit: "zeatend-install-1.service",
+                description: "zeatend apply",
+                dir: "/root",
+                env_file: "/run/zeatend/zeatend-install-1.env",
+                command: &["/usr/local/bin/zeatend", "--config", "/root/$a.yaml"],
+            }),
+            [
+                "--unit=zeatend-install-1.service",
+                "--description=zeatend apply",
+                "--working-directory=/root",
+                "--property=EnvironmentFile=/run/zeatend/zeatend-install-1.env",
+                "--no-block",
+                "--collect",
+                "--quiet",
+                "--",
+                "/usr/local/bin/zeatend",
+                "--config",
+                "/root/$$a.yaml",
+            ]
+        );
+    }
+
+    #[test]
+    fn environment_values_are_quoted() {
+        assert_eq!(
+            environment_file(&[
+                ("HTTPS_PROXY", r"http://ci:p$a\b'c@proxy:3128".to_owned()),
+                ("TERM", String::new()),
+            ]),
+            "HTTPS_PROXY='http://ci:p$a\\b'\"'\"'c@proxy:3128'\nTERM=''\n"
+        );
+    }
 
     #[test]
     fn dollar_signs_stay_literal() {

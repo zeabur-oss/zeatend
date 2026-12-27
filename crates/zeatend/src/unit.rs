@@ -21,8 +21,8 @@ use crate::{InstallError, apply, output, telemetry};
 /// The start of the name of an install unit; the rest is its id and `.service`.
 pub(crate) const PREFIX: &str = "zeatend-install-";
 
-/// Where the plan of each install unit goes, readable by root only.
-const PLAN_DIR: &str = "/run/zeatend";
+/// Where the plan and the environment of each install unit go, readable by root only.
+const UNIT_DIR: &str = "/run/zeatend";
 
 /// The environment variables the unit gets from this process. A unit does not get the
 /// session's environment: downloads need the proxy, the locale and `TERM` choose the language
@@ -107,10 +107,10 @@ pub(crate) async fn start(
     // `journalctl --unit` shows every run of a unit name, so no two installs share one.
     let id = format!("{PREFIX}{secs}-{}", random::hex(6)?);
     let unit = format!("{id}.service");
+    files::make_dir(Path::new(UNIT_DIR), 0o700)?;
     let plan_file = match plan {
         Some(plan) => {
-            let path = PathBuf::from(PLAN_DIR).join(format!("{id}.plan.json"));
-            files::make_dir(Path::new(PLAN_DIR), 0o700)?;
+            let path = PathBuf::from(UNIT_DIR).join(format!("{id}.plan.json"));
             files::write(&path, 0o600, plan)?;
             Some(path)
         }
@@ -127,21 +127,23 @@ pub(crate) async fn start(
     };
     let (zeatend, config, dir) = (utf8(&zeatend)?, utf8(&config)?, utf8(&dir)?);
     let plan_file = plan_file.as_deref().map(utf8).transpose()?;
-    let mut env: Vec<String> = PASSED_ENV
-        .iter()
-        .filter(|name| language.is_none() || **name != "LANGUAGE")
-        .filter_map(|name| {
-            std::env::var(name)
-                .ok()
-                .map(|value| format!("{name}={value}"))
-        })
+    let mut env: Vec<(&str, String)> = PASSED_ENV
+        .into_iter()
+        .filter(|name| language.is_none() || *name != "LANGUAGE")
+        .filter_map(|name| std::env::var(name).ok().map(|value| (name, value)))
         .collect();
-    env.extend(language.map(|language| format!("LANGUAGE={language}")));
+    env.extend(language.map(|language| ("LANGUAGE", language.to_owned())));
+    let env_file = format!("{UNIT_DIR}/{id}.env");
+    files::write(
+        Path::new(&env_file),
+        0o600,
+        systemd::environment_file(&env).as_bytes(),
+    )?;
     systemd::run_transient(&systemd::Transient {
         unit: &unit,
         description: "zeatend apply",
         dir: &dir,
-        env: &env,
+        env_file: &env_file,
         command: &command(
             &zeatend,
             &config,

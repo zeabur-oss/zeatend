@@ -215,8 +215,7 @@ impl Document {
         struct Kind {
             join: Option<IgnoredAny>,
         }
-        let kind: Option<Kind> =
-            serde_saphyr::from_str(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
+        let kind: Option<Kind> = from_yaml(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
         let kind = kind.ok_or_else(|| {
             PlanError::Config("the configuration is empty; write `{}` for the defaults".to_owned())
         })?;
@@ -226,6 +225,16 @@ impl Document {
             Config::parse(yaml).map(Self::Install)
         }
     }
+}
+
+/// Reads `yaml`. An error names the line, the column and the cause without an excerpt of the
+/// file, because a configuration and a kubeconfig hold secrets and an error goes to the journal.
+///
+/// # Errors
+///
+/// When the YAML does not match `T`.
+pub fn from_yaml<T: serde::de::DeserializeOwned>(yaml: &str) -> Result<T, serde_saphyr::Error> {
+    serde_saphyr::from_str_with_options(yaml, serde_saphyr::options! { with_snippet: false })
 }
 
 /// A node joining an existing cluster.
@@ -369,8 +378,7 @@ impl JoinConfig {
     ///
     /// When the YAML does not match or a value is invalid.
     pub fn parse(yaml: &str) -> Result<Self, PlanError> {
-        let config: Self =
-            serde_saphyr::from_str(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
+        let config: Self = from_yaml(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
         config.check()?;
         Ok(config)
     }
@@ -552,8 +560,7 @@ impl Config {
     ///
     /// When the YAML does not match or a value is invalid.
     pub fn parse(yaml: &str) -> Result<Self, PlanError> {
-        let config: Self =
-            serde_saphyr::from_str(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
+        let config: Self = from_yaml(yaml).map_err(|e| PlanError::Config(e.to_string()))?;
         config.check()?;
         Ok(config)
     }
@@ -599,6 +606,37 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parse_error_names_the_position_without_the_secrets() {
+        let token = format!("K10{}::abcdef.0123456789abcdef", "a".repeat(64));
+        let join = "join:\n  server: https://10.0.0.5:6443\n";
+        let mirror = "registryHosts:\n  r.example.com:\n    username: ci\n    password:";
+        for (yaml, secret, line) in [
+            (
+                format!("{join}  token: {token} role: worker\n"),
+                "0123456789abcdef",
+                3,
+            ),
+            (
+                format!("{join}  token: s3cret-pw\n  rol: server\n"),
+                "s3cret-pw",
+                4,
+            ),
+            (format!("{mirror} s3cret-pw\n"), "s3cret-pw", 4),
+            (
+                "proxy:\n  https: http://ci:s3cret-pw@proxy:3128\n  noproxy: []\n".to_owned(),
+                "s3cret-pw",
+                3,
+            ),
+            (format!("{mirror} \"s3cret-pw\n"), "s3cret-pw", 4),
+            (format!("{mirror} [s3cret-pw]\n"), "s3cret-pw", 4),
+        ] {
+            let error = Document::parse(&yaml).unwrap_err().to_string();
+            assert!(!error.contains(secret), "{error}");
+            assert!(error.contains(&format!("line {line},")), "{error}");
+        }
+    }
 
     #[test]
     fn an_empty_file_installs_k3s() {

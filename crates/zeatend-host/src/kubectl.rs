@@ -1,17 +1,17 @@
 //! The cluster, through the `kubectl` and admin kubeconfig of K3s, RKE2 or `KubeSolo`.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use zeatend_plan::cluster::Distribution;
 
 use crate::{HostError, cmd};
 
-/// How long a read waits for the API server to answer. `kubectl` waits without end by default
+/// How long a request waits for the API server to answer. `kubectl` waits without end by default
 /// (`--request-timeout` is `0`), so an API server that accepts a connection and does not answer
 /// would hang the caller.
-const READ_TIMEOUT: &str = "--request-timeout=10s";
+const REQUEST_TIMEOUT: &str = "--request-timeout=10s";
 
 /// `kubectl` with a kubeconfig.
 #[derive(Debug, Clone)]
@@ -66,7 +66,7 @@ impl Kubectl {
             name,
             "--ignore-not-found",
             "--output=json",
-            READ_TIMEOUT,
+            REQUEST_TIMEOUT,
         ];
         if let Some(ns) = namespace {
             args.extend(["--namespace", ns]);
@@ -103,7 +103,7 @@ impl Kubectl {
     /// When the request fails.
     pub async fn raw_text(&self, path: &str) -> Result<String, HostError> {
         let raw = format!("--raw={path}");
-        self.run(&["get", &raw, READ_TIMEOUT], None).await
+        self.run(&["get", &raw, REQUEST_TIMEOUT], None).await
     }
 
     /// `kubectl wait` with the given arguments.
@@ -132,6 +132,7 @@ impl Kubectl {
                 "--type=merge",
                 "--patch",
                 patch,
+                REQUEST_TIMEOUT,
             ],
             None,
         )
@@ -139,15 +140,14 @@ impl Kubectl {
         .map(drop)
     }
 
-    /// Waits for the API server to answer `/readyz`. Each try waits at most 10 s for an answer,
-    /// so this returns at most 10 s after `timeout`.
+    /// Waits up to `timeout` for the API server to answer `/readyz`.
     ///
     /// # Errors
     ///
     /// When it does not within `timeout`.
     pub async fn wait_ready(&self, timeout: Duration) -> Result<(), HostError> {
         poll(timeout, "the API server to become ready", async || {
-            self.run(&["get", "--raw=/readyz", READ_TIMEOUT], None)
+            self.run(&["get", "--raw=/readyz", REQUEST_TIMEOUT], None)
                 .await
                 .map(|_| true)
         })
@@ -190,31 +190,60 @@ pub async fn poll<E>(
 where
     E: From<HostError> + std::fmt::Display,
 {
-    let start = Instant::now();
-    loop {
-        let last = match ready().await {
-            Ok(true) => return Ok(()),
-            Ok(false) => None,
-            Err(e) => Some(e),
-        };
-        if start.elapsed() >= timeout {
+    let mut last = None;
+    let check = async {
+        loop {
+            last = match ready().await {
+                Ok(true) => return,
+                Ok(false) => None,
+                Err(e) => Some(e),
+            };
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    };
+    tokio::time::timeout(timeout, check)
+        .await
+        .map_err(|_elapsed| {
             let mut reason = format!("not done after {} s", timeout.as_secs());
             if let Some(e) = last {
                 reason = format!("{reason}: {e}");
             }
-            return Err(HostError::Command {
+            HostError::Command {
                 command: format!("waiting for {what}"),
                 reason,
             }
-            .into());
-        }
-        tokio::time::sleep(Duration::from_secs(3)).await;
-    }
+            .into()
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_canal_patch_has_a_request_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("kubectl");
+        let script =
+            b"#!/bin/sh\nfor arg do [ \"$arg\" = --request-timeout=10s ] && exit 0; done\nexit 1\n";
+        crate::files::write(&binary, 0o755, script).unwrap();
+        Kubectl::new(binary, "config")
+            .patch("kube-system", "daemonset/rke2-canal", "{}")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_check_that_never_returns_cannot_outlive_the_wait() {
+        let wait = poll(Duration::from_millis(10), "the widget", async || {
+            std::future::pending::<Result<bool, HostError>>().await
+        });
+        let error = tokio::time::timeout(Duration::from_secs(1), wait)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("waiting for the widget"));
+    }
 
     #[tokio::test]
     async fn a_timeout_reports_the_last_error() {

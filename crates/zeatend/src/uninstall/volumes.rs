@@ -5,12 +5,33 @@ use std::path::Path;
 
 use zeatend_plan::uninstall::Volume;
 
-use super::{at, exists, io, remove_tree};
+use super::{at, io, metadata, remove_tree};
 use crate::InstallError;
 
-/// Whether `volume` exists under `root`, in its place or stashed by an uninstall that stopped.
-pub(super) fn present(root: &Path, volume: Volume) -> bool {
-    exists(root, volume.path) || volume.stash.is_some_and(|stash| exists(root, stash))
+/// Checks both locations before stopping any node.
+pub(super) fn inspect(
+    root: &Path,
+    volumes: &[Volume],
+    delete_volumes: bool,
+) -> Result<(Vec<&'static str>, bool), InstallError> {
+    let mut present = Vec::new();
+    let mut stashed = false;
+    for volume in volumes {
+        let path = at(root, volume.path);
+        let in_place = metadata(&path)?.is_some();
+        if let Some(stash) = volume.stash.map(|s| at(root, s))
+            && metadata(&stash)?.is_some()
+        {
+            if in_place && !delete_volumes {
+                return Err(InstallError::StashExists { path, stash });
+            }
+            stashed = true;
+        } else if !in_place {
+            continue;
+        }
+        present.push(volume.path);
+    }
+    Ok((present, stashed))
 }
 
 /// Moves the volumes that the uninstall would remove out of its way.
@@ -18,10 +39,10 @@ pub(super) fn stash(root: &Path, volumes: &[Volume]) -> Result<(), InstallError>
     for volume in volumes {
         let Some(stash) = volume.stash else { continue };
         let (path, stash) = (at(root, volume.path), at(root, stash));
-        if path.symlink_metadata().is_err() {
+        if metadata(&path)?.is_none() {
             continue;
         }
-        if stash.symlink_metadata().is_ok() {
+        if metadata(&stash)?.is_some() {
             return Err(InstallError::StashExists { path, stash });
         }
         if let Err(source) = fs::rename(&path, &stash) {
@@ -40,7 +61,7 @@ pub(super) fn restore(root: &Path, volumes: &[Volume]) -> Result<(), InstallErro
     for volume in volumes {
         let Some(stash) = volume.stash else { continue };
         let (path, stash) = (at(root, volume.path), at(root, stash));
-        if stash.symlink_metadata().is_err() {
+        if metadata(&stash)?.is_none() {
             continue;
         }
         if let Some(dir) = path.parent() {

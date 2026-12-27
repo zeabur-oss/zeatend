@@ -62,6 +62,8 @@ async fn read_facts(config: &JoinConfig) -> Result<JoinFacts, InstallError> {
         config.join.role,
         &config.registry_hosts,
     )?;
+    facts.installed =
+        apply::installed_release(Path::new(config.distribution.layout().binary)).await;
     facts.record = apply::read_record(Path::new(config.distribution.layout().state_dir))?;
     if facts.record.is_some() {
         facts.kubernetes = apply::running_kubernetes(&own_kubectl(distribution)).await;
@@ -74,17 +76,16 @@ async fn read_facts(config: &JoinConfig) -> Result<JoinFacts, InstallError> {
     })
 }
 
-async fn make_plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, InstallError> {
+fn make_plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, InstallError> {
     let mut plan = join::plan(config, facts)?;
     let distribution = plan.cluster.distribution;
     plan.preconditions = apply::preconditions(
         &apply::written_files(&plan.host_files, plan.longhorn.as_ref()),
         &plan.removed_files,
-        Path::new(distribution.distribution().layout().binary),
+        plan.facts.installed.clone(),
         plan.facts.record.as_ref(),
         &Record::new(distribution.into(), &plan.cluster.version),
-    )
-    .await?;
+    )?;
     apply::planned_release(
         &plan.cluster,
         plan.unit,
@@ -115,7 +116,7 @@ async fn checked_plan(config: &JoinConfig, json: bool) -> Result<(JoinPlan, Stri
     let token = token(config)?;
     let facts = read_facts(config).await?;
     let (membership, mut checks) = preflight::run(config, &facts, &token).await;
-    let made = make_plan(config, &facts).await;
+    let made = make_plan(config, &facts);
     let host_count = checks.len();
     match &made {
         Ok(plan) => checks.extend(plan.findings.iter().map(preflight::describe)),

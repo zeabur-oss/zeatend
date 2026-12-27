@@ -75,7 +75,7 @@ impl Node {
                 format!(
                     "{script} stops {title} and its pods and removes its service, its binary, {} \
                      and {}: the cluster's data, certificates and images on this host. zeatend \
-                     then removes the routes into the pod network {POD_CIDR} that are left.",
+                     then removes leftover plugin routes in {POD_CIDR}.",
                     layout.config_dir, layout.data_dir,
                 )
             },
@@ -171,6 +171,8 @@ pub struct Uninstall {
     pub nodes: Vec<Node>,
     /// zeatend's paths, in the order to remove them.
     pub remove: Vec<Remove>,
+    /// Shared paths that stay on the host.
+    pub keep: Vec<String>,
     /// Where volumes may be.
     pub volumes: Vec<Volume>,
 }
@@ -229,11 +231,30 @@ pub fn plan(nodes: Vec<Node>) -> Uninstall {
         push_all(&mut remove, node.footprint());
         push_all(&mut volumes, node.volumes());
     }
+    let mut keep = Vec::new();
+    if nodes.is_empty() {
+        let named = |path: &str| {
+            ["k3s", "rke2", "kubesolo", "zeatend"]
+                .iter()
+                .any(|name| path.contains(name))
+        };
+        keep.extend(
+            remove
+                .extract_if(.., |r| !named(r.path()))
+                .map(|r| r.path().to_owned()),
+        );
+        keep.extend(
+            volumes
+                .extract_if(.., |v| !named(v.path))
+                .map(|v| v.path.to_owned()),
+        );
+    }
     // Files and trees first, then directories that only they kept from being empty.
     remove.sort_by_key(|r| matches!(r, Remove::EmptyDir(_)));
     Uninstall {
         nodes,
         remove,
+        keep,
         volumes,
     }
 }
@@ -277,7 +298,7 @@ pub fn describe(
             line(&format!("  {path}"));
         }
     }
-    let kept = kept(&plan.nodes, volumes, delete_volumes, configs);
+    let kept = kept(plan, volumes, delete_volumes, configs);
     if !kept.is_empty() {
         line("\nThese stay:");
         for item in &kept {
@@ -290,12 +311,12 @@ pub fn describe(
 /// What stays on the host.
 #[must_use]
 pub fn kept(
-    nodes: &[Node],
+    plan: &Uninstall,
     volumes: &[&str],
     delete_volumes: bool,
     configs: &[&str],
 ) -> Vec<String> {
-    let mut kept = Vec::new();
+    let mut kept = plan.keep.clone();
     if !delete_volumes {
         kept.extend(
             volumes
@@ -308,7 +329,8 @@ pub fn kept(
             .iter()
             .map(|path| format!("{path}  (zeatend's configuration)")),
     );
-    if nodes
+    if plan
+        .nodes
         .iter()
         .any(|n| (n.distribution, n.role) == (Distribution::Rke2, Role::Server))
     {
@@ -346,14 +368,22 @@ const ROUTE_TYPES: [&str; 10] = [
     "anycast",
 ];
 
-/// The routes into [`POD_CIDR`] in the output of `ip -4 route show`, each as the arguments of
-/// `ip route del`.
-///
-/// The network plugin adds them, such as a blackhole route for the node's block of pod
-/// addresses, and the distribution's uninstall can leave them. A later install on the host then
-/// cannot reach its own pods.
+/// A route in the pod network and what to do with it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PodRoute<'a> {
+    /// Report the original line.
+    Keep(&'a str),
+    /// Arguments for `ip`.
+    Delete(Vec<&'a str>),
+}
+
+/// Select only routes tied to a plugin or a device that has gone.
 #[must_use]
-pub fn pod_routes(routes: &str) -> Vec<Vec<String>> {
+pub fn pod_routes<'a>(
+    routes: &'a str,
+    bridge: Option<&str>,
+    gone: impl Fn(&str) -> bool,
+) -> Vec<PodRoute<'a>> {
     routes
         .lines()
         .filter_map(|line| {
@@ -364,14 +394,40 @@ pub fn pod_routes(routes: &str) -> Vec<Vec<String>> {
             } else {
                 (None, first)
             };
-            in_pod_network(destination).then(|| {
-                ["route", "del"]
-                    .into_iter()
-                    .chain(kind)
-                    .chain([destination])
-                    .map(str::to_owned)
-                    .collect()
-            })
+            if !in_pod_network(destination) {
+                return None;
+            }
+            // Calico's BIRD adds a blackhole route for the node's block of pod addresses.
+            // It has no device, and a later install cannot reach its pods while it is there.
+            if kind == Some("blackhole") && line.ends_with("proto bird") {
+                return Some(PodRoute::Delete(vec![
+                    "route",
+                    "del",
+                    "blackhole",
+                    destination,
+                    "proto",
+                    "bird",
+                ]));
+            }
+            let device = words.find(|word| *word == "dev").and_then(|_| words.next());
+            let Some(dev) = device else {
+                return Some(PodRoute::Keep(line));
+            };
+            if words.any(|word| word == "dev")
+                || !(dev == "cni0"
+                    || dev.starts_with("flannel.")
+                    || dev.starts_with("cali")
+                    || Some(dev) == bridge
+                    || gone(dev))
+            {
+                return Some(PodRoute::Keep(line));
+            }
+            let args = ["route", "del"]
+                .into_iter()
+                .chain(kind)
+                .chain([destination, "dev", dev])
+                .collect();
+            Some(PodRoute::Delete(args))
         })
         .collect()
 }
@@ -447,6 +503,7 @@ mod tests {
             },
             external_ips: Vec::new(),
             record: None,
+            installed: None,
             kubernetes: None,
             apparmor_restricts_unconfined: variant,
             inotify_max_user_watches: 0,
@@ -704,6 +761,20 @@ mod tests {
     }
 
     #[test]
+    fn a_host_without_a_node_leaves_shared_paths_alone() {
+        let leftovers = plan(Vec::new());
+        for path in [
+            kubesolo::CNI_CONFIG,
+            APPARMOR_PROFILE,
+            "/etc/systemd/logind.conf.d/99-kubelet.conf",
+            "/var/lib/rancher",
+        ] {
+            assert!(leftovers.keep.iter().any(|p| p == path), "{path}");
+            assert!(!leftovers.remove.iter().any(|r| r.path() == path), "{path}");
+        }
+    }
+
+    #[test]
     fn a_host_without_a_node_is_checked_for_what_any_node_left() {
         let leftovers = plan(Vec::new());
         assert_eq!(leftovers.nodes, Vec::new());
@@ -711,12 +782,11 @@ mod tests {
             assert!(leftovers.remove.contains(&Remove::Tree(path.to_owned())));
         }
         let paths: Vec<&str> = leftovers.volumes.iter().map(|v| v.path).collect();
-        for path in [
-            K3S_LOCAL_PATH,
-            KUBESOLO_LOCAL_PATH,
-            ZEABUR_STORAGE,
-            LONGHORN,
-        ] {
+        for path in [ZEABUR_STORAGE, LONGHORN] {
+            assert!(leftovers.keep.iter().any(|p| p == path));
+            assert!(!paths.contains(&path));
+        }
+        for path in [K3S_LOCAL_PATH, KUBESOLO_LOCAL_PATH] {
             assert!(paths.contains(&path));
         }
         let first_empty_dir = leftovers
@@ -776,7 +846,27 @@ mod tests {
     }
 
     #[test]
-    fn routes_into_the_pod_network_are_deleted_by_type_and_destination() {
+    fn pod_routes_keep_static_routes_and_select_the_plugin_device() {
+        let routes = "10.42.3.0/24 dev eth0 proto static\n10.42.3.0/24 dev cali42 scope link";
+        assert_eq!(
+            pod_routes(routes, None, |_| false),
+            [
+                PodRoute::Keep("10.42.3.0/24 dev eth0 proto static"),
+                PodRoute::Delete(vec!["route", "del", "10.42.3.0/24", "dev", "cali42"])
+            ]
+        );
+        let routes = "10.42.1.0/24 dev gone0\n10.42.2.0/24 dev solo0";
+        assert_eq!(
+            pod_routes(routes, Some("solo0"), |name| name == "gone0"),
+            [
+                PodRoute::Delete(vec!["route", "del", "10.42.1.0/24", "dev", "gone0"]),
+                PodRoute::Delete(vec!["route", "del", "10.42.2.0/24", "dev", "solo0"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_plugin_s_route_without_a_device_goes() {
         // A host after an uninstall of RKE2, with K3s's flannel running.
         let routes = "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.20 metric 100\n\
                       blackhole 10.42.0.0/24 proto bird\n\
@@ -788,15 +878,21 @@ mod tests {
                       unreachable 10.42.7.9\n\
                       192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.20\n";
         assert_eq!(
-            pod_routes(routes),
+            pod_routes(routes, None, |_| false),
             [
-                vec!["route", "del", "blackhole", "10.42.0.0/24"],
-                vec!["route", "del", "10.42.0.0/16"],
-                vec!["route", "del", "10.42.1.0/24"],
-                vec!["route", "del", "unreachable", "10.42.7.9"],
+                PodRoute::Delete(vec![
+                    "route",
+                    "del",
+                    "blackhole",
+                    "10.42.0.0/24",
+                    "proto",
+                    "bird",
+                ]),
+                PodRoute::Delete(vec!["route", "del", "10.42.0.0/16", "dev", "cni0"]),
+                PodRoute::Delete(vec!["route", "del", "10.42.1.0/24", "dev", "flannel.1"]),
+                PodRoute::Keep("unreachable 10.42.7.9"),
             ]
         );
-        assert_eq!(pod_routes(""), Vec::<Vec<String>>::new());
         assert_eq!(
             POD_CIDR,
             format!("{}/{}", POD_NETWORK.0, POD_NETWORK.1),

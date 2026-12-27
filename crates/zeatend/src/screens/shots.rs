@@ -31,6 +31,7 @@ fn facts() -> Facts {
         node_ips: vec!["10.0.0.5".to_owned()],
         external_ips: Vec::new(),
         record: None,
+        installed: None,
         kubernetes: None,
         apparmor_restricts_unconfined: false,
         inotify_max_user_watches: 0,

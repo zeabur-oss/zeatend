@@ -91,27 +91,25 @@ pub fn release_tag(version_output: &str) -> Option<String> {
 }
 
 /// Stops an `apply` that would install an older release of the same distribution than the
-/// record names.
+/// installed binary reports. Use the record only when the release is unknown.
 ///
 /// # Errors
 ///
 /// [`PlanError::Downgrade`].
 pub fn check_release(
+    installed: Option<&str>,
     record: Option<&Record>,
     distribution: Distribution,
     planned: &str,
 ) -> Result<(), PlanError> {
-    let Some(record) = record else {
-        return Ok(());
-    };
-    if record
-        .distribution
-        .as_deref()
-        .is_some_and(|d| d != distribution.id())
-    {
-        return Ok(());
-    }
-    let Some(installed) = record.version.as_deref() else {
+    let recorded = record
+        .filter(|r| {
+            r.distribution
+                .as_deref()
+                .is_none_or(|id| id == distribution.id())
+        })
+        .and_then(|r| r.version.as_deref());
+    let Some(installed) = installed.or(recorded) else {
         return Ok(());
     };
     match (release_numbers(installed), release_numbers(planned)) {
@@ -209,14 +207,14 @@ mod tests {
     #[test]
     fn an_older_release_is_refused_and_a_newer_or_equal_one_applies() {
         let k3s = record("k3s", "v1.37.2+k3s1");
-        let ok = |planned| check_release(Some(&k3s), Distribution::K3s, planned).is_ok();
+        let ok = |planned| check_release(None, Some(&k3s), Distribution::K3s, planned).is_ok();
         assert!(ok("v1.37.2+k3s1"));
         assert!(ok("v1.37.2+k3s2"));
         assert!(ok("v1.38.0+k3s1"));
         assert!(!ok("v1.37.2+k3s0"));
         assert!(!ok("v1.37.1+k3s1"));
         assert!(!ok("v1.36.9+k3s1"));
-        let error = check_release(Some(&k3s), Distribution::K3s, "v1.36.6+k3s1")
+        let error = check_release(None, Some(&k3s), Distribution::K3s, "v1.36.6+k3s1")
             .unwrap_err()
             .to_string();
         assert!(
@@ -225,11 +223,11 @@ mod tests {
         );
 
         let solo = record("kubesolo", "v1.3.0");
-        assert!(check_release(Some(&solo), Distribution::KubeSolo, "v1.2.9").is_err());
-        assert!(check_release(Some(&solo), Distribution::KubeSolo, "v1.3.1").is_ok());
-        assert!(check_release(None, Distribution::K3s, "v1.0.0+k3s1").is_ok());
+        assert!(check_release(None, Some(&solo), Distribution::KubeSolo, "v1.2.9").is_err());
+        assert!(check_release(None, Some(&solo), Distribution::KubeSolo, "v1.3.1").is_ok());
+        assert!(check_release(None, None, Distribution::K3s, "v1.0.0+k3s1").is_ok());
         assert!(
-            check_release(Some(&solo), Distribution::K3s, "v1.0.0+k3s1").is_ok(),
+            check_release(None, Some(&solo), Distribution::K3s, "v1.0.0+k3s1").is_ok(),
             "another distribution's record is not compared"
         );
     }

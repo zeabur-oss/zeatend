@@ -39,7 +39,7 @@ It lists what it removes and what stays, then asks. On K3s:
 ```text
 zeatend uninstall removes K3s (server) from this host.
 
-/usr/local/bin/k3s-uninstall.sh stops K3s and its pods and removes its service, its binary, /etc/rancher/k3s and /var/lib/rancher/k3s: the cluster's data, certificates and images on this host. zeatend then removes the routes into the pod network 10.42.0.0/16 that are left.
+/usr/local/bin/k3s-uninstall.sh stops K3s and its pods and removes its service, its binary, /etc/rancher/k3s and /var/lib/rancher/k3s: the cluster's data, certificates and images on this host. zeatend then removes leftover plugin routes in 10.42.0.0/16.
 
 zeatend removes the files it left:
   /var/lib/rancher/zeatend
@@ -55,6 +55,10 @@ These stay:
 `--yes` removes without the prompt, such as in a script. Without a terminal to ask on, `uninstall` removes nothing until you add `--yes`.
 
 The volumes that stay are the folders of the `local-path` storage class, `/var/lib/zeabur/storage` and `/var/lib/longhorn`, where they exist. Zeatend moves the `local-path` folders out of the way of the distribution's own uninstall and puts them back. To delete them too, add `--delete-volumes`. This can't be undone.
+
+If Zeatend finds no distribution, it removes only paths named for K3s, RKE2, KubeSolo or Zeatend. It lists shared paths that stay, including shared volumes even with `--delete-volumes`. It removes `/etc/cni/net.d/10-bridge.conflist` only when the file identifies a KubeSolo bridge network.
+
+For an installed node, Zeatend removes a route in `10.42.0.0/16` only if the network plugin made it or its interface no longer exists. Zeatend lists the routes it keeps.
 
 </Step>
 <Step>
@@ -72,6 +76,10 @@ sudo rm /usr/local/bin/zeatend
 </Steps>
 
 ## If uninstall stops
+
+Under `/var/lib/kubesolo`, Zeatend unmounts only kubelet pod mounts, containerd state and network namespaces. For any other mount, it names the path and stops before stopping KubeSolo.
+
+Before stopping the node, Zeatend checks both the original volume folder and the temporary folder it uses during removal. If it cannot check either location, fix the reported file system error and run `uninstall` again.
 
 `uninstall` is safe to run again. It removes nothing and names the reason when:
 

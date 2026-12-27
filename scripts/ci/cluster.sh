@@ -19,6 +19,9 @@ unit="$distribution"
 
 # On failure, print what the cluster was doing, so the log explains it without a rerun.
 dump() {
+  echo "::group::listening programs"
+  sudo ss -ltnp || true
+  echo "::endgroup::"
   echo "::group::$unit journal"
   sudo journalctl -u "$unit" --no-pager -o short-precise | tail -n 2000 || true
   echo "::endgroup::"

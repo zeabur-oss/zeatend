@@ -19,13 +19,15 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 对于加入集群的节点，`plan` 还会测量到服务器的往返时间，并检查当前服务器能连接对方的哪些端口。
 
+计算镜像仓库配置文件的摘要时，Zeatend 会跳过密码。即使只修改密码，JSON 计划也可能把这个文件列为待更新项。`apply` 会读取 `passwordFile` 里的最新密码。
+
 ## zeatend apply
 
 安装集群，或根据配置调整已有安装。可以安全地重复运行。主机检查出现 `FAIL` 时，命令会在做任何修改前停止。
 
 | 选项 | 含义 |
 | --- | --- |
-| `--plan <file>` | 应用 `plan --output json` 写入文件的安装计划。如果安装计划要写入的文件、已安装的版本或安装记录在生成后发生变化，则不做任何修改。旧版 Zeatend 生成的计划文件会被拒绝，请重新运行 `zeatend plan --output json`。 |
+| `--plan <file>` | 应用已核对的计划。文件、已安装的版本和安装记录应与核对时或执行后的状态一致。要删除的文件如果已经不存在，可以继续执行。如果改过文件内容，请重新生成并核对计划。 |
 | `--foreground` | 在当前进程中安装，不使用 systemd 单元。会话结束时，安装也会停止。 |
 | `--output json` | 以 JSON Lines 格式输出进度。 |
 
@@ -67,7 +69,7 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 | 选项 | 含义 |
 | --- | --- |
 | `--yes`、`-y` | 不询问确认，直接移除。没有终端时必须使用此选项。 |
-| `--delete-volumes` | 同时移除卷：K3s 和 KubeSolo 的 local-path 存储、`/var/lib/zeabur/storage` 和 `/var/lib/longhorn`。 |
+| `--delete-volumes` | 删除 local-path 卷。如果检测到了发行版，还会删除 `/var/lib/zeabur/storage` 和 `/var/lib/longhorn`。 |
 
 ## JSON 输出
 

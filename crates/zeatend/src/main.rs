@@ -1,5 +1,4 @@
-//! `zeatend`: installs K3s, RKE2 or `KubeSolo` on this Linux host, hardened to the CIS
-//! benchmark, from one configuration file.
+//! Install K3s, RKE2 or `KubeSolo` from one configuration file.
 
 mod apply;
 mod docs;
@@ -34,14 +33,9 @@ use zeatend_plan::telemetry::Via;
 
 use crate::failure::Failure;
 
-/// Install K3s, RKE2 or `KubeSolo` on this Linux host, hardened to the CIS benchmark, from one
-/// configuration file. A file with a `join` section joins this host to an existing K3s or RKE2
-/// cluster instead. Without a command, zeatend opens its install screens, which need a terminal.
-///
-/// Agents and scripts: the docs have a Markdown page for each task, listed at
-/// <https://oss.zeabur.com/llms.txt>.
 #[derive(Debug, Parser)]
-#[command(name = "zeatend", version, about)]
+#[command(name = "zeatend", version, about = i18n::messages().about,
+    after_long_help = "Agents and scripts: the docs have a Markdown page for each task, listed at https://oss.zeabur.com/llms.txt.")]
 struct Cli {
     /// The configuration file. When it does not exist, the defaults apply: K3s on this host.
     #[arg(long, short, global = true, default_value = load::DEFAULT_CONFIG)]
@@ -86,9 +80,8 @@ enum Command {
         /// Run the install in this process, not in a systemd unit. It stops when the session ends.
         #[arg(long)]
         foreground: bool,
-        /// Apply the plan in this file, which `plan --output json` printed. Nothing changes when
-        /// the host or the configuration changed since then: a file the plan writes, the installed
-        /// release or the install record.
+        /// Apply a reviewed JSON plan. A file marked for removal may already be gone.
+        /// Registry passwords come from the current password files.
         #[arg(long, value_name = "FILE")]
         plan: Option<PathBuf>,
     },
@@ -98,8 +91,8 @@ enum Command {
         /// Remove without asking first.
         #[arg(long, short)]
         yes: bool,
-        /// Also remove the volumes: the local-path storage of K3s and KubeSolo,
-        /// /var/lib/zeabur/storage and /var/lib/longhorn.
+        /// Remove K3s and KubeSolo local-path volumes. When a distribution is present,
+        /// also remove /var/lib/zeabur/storage and /var/lib/longhorn.
         #[arg(long)]
         delete_volumes: bool,
     },
@@ -313,11 +306,9 @@ enum InstallError {
          `systemctl stop {0}`, and run uninstall again"
     )]
     InstallRuns(String),
-    /// Volumes on a file system that the uninstall unmounts.
+    /// A mount that must stay in place.
     #[error(
-        "nothing was removed: the volumes in {path} are on the file system mounted at {mount}. \
-         The uninstall unmounts it when it stops the node, and then cannot keep or remove the \
-         volumes on it. Unmount it, and run uninstall again: the volumes stay on that file system"
+        "nothing was removed: {mount} is mounted. Unmount it before running uninstall again to clean up {path}"
     )]
     VolumesOnMount {
         /// The volumes.
@@ -718,6 +709,21 @@ mod tests {
             "", "0m", "59s", "25h", "1441m", "1d", "h", "-1h", "10", "1x",
         ] {
             assert!(parse_ttl(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn help_limits_cis_hardening_to_k3s_and_rke2() {
+        let help = Cli::try_parse_from(["zeatend", "--help"])
+            .unwrap_err()
+            .to_string();
+        assert!(help.contains(i18n::messages().about), "{help}");
+        for (lang, scope) in [
+            (i18n::Lang::En, "K3s and RKE2 only"),
+            (i18n::Lang::ZhTw, "只會依照 CIS 基準強化 K3s 和 RKE2"),
+            (i18n::Lang::ZhCn, "只对 K3s 和 RKE2 做 CIS 加固"),
+        ] {
+            assert!(lang.messages().about.contains(scope));
         }
     }
 

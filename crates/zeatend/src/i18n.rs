@@ -172,6 +172,10 @@ pub(crate) fn messages() -> &'static Messages {
 /// Every message of zeatend. A language that lacks one does not compile.
 #[derive(Debug)]
 pub(crate) struct Messages {
+    /// The opening paragraph of the command help.
+    pub(crate) about: &'static str,
+    /// The repair for a missing IPv6 localhost entry.
+    pub(crate) localhost_fix: &'static str,
     /// The step that runs the preflight checks.
     pub(crate) checking_host: &'static str,
     /// After the checks of `plan`, when one failed.

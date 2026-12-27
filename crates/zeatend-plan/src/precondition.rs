@@ -52,7 +52,7 @@ impl From<&Record> for RecordState {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preconditions {
-    /// The SHA-256 of each file the plan writes, by path; `None` is a missing file.
+    /// The SHA-256 of each file, excluding registry passwords; `None` is a missing file.
     pub files: BTreeMap<String, Change<Option<String>>>,
     /// The release tag the installed binary reports; `None` when there is none.
     pub release: Change<Option<String>>,
@@ -84,19 +84,19 @@ pub enum Stale {
 }
 
 impl Preconditions {
-    /// Checks the preconditions of a plan made now against these, the reviewed plan's.
+    /// Checks a new plan against this one. The caller checks that omitted removals are absent.
     ///
     /// # Errors
     ///
     /// The first [`Stale`] reason found.
     pub fn check(&self, now: &Self) -> Result<(), Stale> {
-        let leaves = |p: &Self| {
-            p.files
-                .iter()
-                .map(|(path, file)| (path.clone(), file.leaves.clone()))
-                .collect::<Vec<_>>()
-        };
-        if leaves(self) != leaves(now)
+        let writes = self
+            .files
+            .iter()
+            .filter(|(path, file)| file.leaves.is_some() || now.files.contains_key(*path));
+        if !writes
+            .map(|(path, file)| (path, &file.leaves))
+            .eq(now.files.iter().map(|(path, file)| (path, &file.leaves)))
             || !self.generated.keys().eq(now.generated.keys())
             || self.release.leaves != now.release.leaves
             || self.record.leaves != now.record.leaves
@@ -106,7 +106,7 @@ impl Preconditions {
         let changed = self.files.iter().find(|(path, file)| {
             now.files
                 .get(*path)
-                .is_none_or(|found| !file.holds(&found.found))
+                .is_some_and(|found| !file.holds(&found.found))
         });
         if let Some((path, _)) = changed {
             return Err(Stale::File(path.clone()));

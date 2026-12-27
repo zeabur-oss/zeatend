@@ -169,10 +169,7 @@ async fn run_cluster(
     let messages = i18n::messages();
     steps.start(Step::WaitReady)?;
     output::note(&(messages.waiting_for_node)(&name));
-    kubectl.wait_ready(Duration::from_mins(10)).await?;
-    if restarted {
-        crate::join::wait_node_ready(&kubectl, &name, Some(install.unit())).await?;
-    }
+    wait_server_ready(&kubectl, &name, restarted.then(|| install.unit())).await?;
     if let Some(iface) = &plan.canal_iface {
         roll_canal(&kubectl, iface).await?;
     }
@@ -207,6 +204,15 @@ async fn run_cluster(
         add_nodes: true,
     }));
     Ok(())
+}
+
+async fn wait_server_ready(
+    kubectl: &Kubectl,
+    name: &str,
+    restarted: Option<&str>,
+) -> Result<(), InstallError> {
+    kubectl.wait_ready(Duration::from_mins(10)).await?;
+    crate::join::wait_node_ready(kubectl, name, restarted).await
 }
 
 /// Waits until Canal's `ConfigMap` names `iface`, rolls the `rke2-canal` `DaemonSet` when its pods
@@ -313,6 +319,7 @@ pub(crate) async fn install_plan(config: &Config) -> Result<Plan, InstallError> 
         Role::Server,
         &config.registry_hosts,
     )?;
+    facts.installed = installed_release(Path::new(layout.binary)).await;
     facts.record = read_record(Path::new(layout.state_dir))?;
     if facts.record.is_some() {
         facts.kubernetes = running_kubernetes(&admin_kubectl(config.distribution)).await;
@@ -321,11 +328,10 @@ pub(crate) async fn install_plan(config: &Config) -> Result<Plan, InstallError> 
     plan.preconditions = preconditions(
         &written_files(&plan.host_files, plan.longhorn.as_ref()),
         &plan.removed_files,
-        Path::new(layout.binary),
+        plan.facts.installed.clone(),
         plan.facts.record.as_ref(),
         &Record::new(plan.distribution, plan.release.version()),
-    )
-    .await?;
+    )?;
     let installed = plan.preconditions.release.found.as_deref();
     let release = match &plan.release {
         Release::Cluster(cluster) => {
@@ -374,12 +380,12 @@ pub(crate) async fn prepare_longhorn(
     Ok(())
 }
 
-/// What a plan that writes `files`, installs the release over `binary` and writes `record` finds
+/// What a plan that writes `files`, installs the release and writes `record` finds
 /// on the host now and leaves there.
-pub(crate) async fn preconditions(
+pub(crate) fn preconditions(
     files: &[HostFile],
     removed: &[String],
-    binary: &Path,
+    installed: Option<String>,
     found_record: Option<&Record>,
     record: &Record,
 ) -> Result<Preconditions, InstallError> {
@@ -387,7 +393,7 @@ pub(crate) async fn preconditions(
     for file in files {
         let change = Change {
             found: file_sha256(Path::new(&file.path))?,
-            leaves: Some(download::sha256(file.content.as_bytes())),
+            leaves: Some(plan_digest(Path::new(&file.path), file.content.as_bytes())?),
         };
         found.insert(file.path.clone(), change);
     }
@@ -401,7 +407,7 @@ pub(crate) async fn preconditions(
     Ok(Preconditions {
         files: found,
         release: Change {
-            found: installed_release(binary).await,
+            found: installed,
             leaves: record.version.clone(),
         },
         record: Change {
@@ -412,10 +418,29 @@ pub(crate) async fn preconditions(
     })
 }
 
-/// The SHA-256 of the file at `path`; `None` when it is missing.
+fn plan_digest(path: &Path, bytes: &[u8]) -> Result<String, InstallError> {
+    use zeatend_plan::registry::{review_toml, review_yaml};
+    let review = match path.file_name().and_then(|n| n.to_str()) {
+        Some("registries.yaml") => review_yaml,
+        Some("hosts.toml") => review_toml,
+        _ => return Ok(download::sha256(bytes)),
+    };
+    let public = std::str::from_utf8(bytes)
+        .ok()
+        .and_then(review)
+        .ok_or_else(|| zeatend_plan::PlanError::HostFile {
+            path: path.display().to_string(),
+            reason: "it has settings that zeatend does not write. Move the file away, add its \
+                     mirrors and hosts to zeatend's configuration, and run zeatend again"
+                .to_owned(),
+        })?;
+    Ok(download::sha256(public.as_bytes()))
+}
+
+/// The plan digest of the file at `path`; `None` when it is missing.
 pub(crate) fn file_sha256(path: &Path) -> Result<Option<String>, InstallError> {
     match fs::read(path) {
-        Ok(bytes) => Ok(Some(download::sha256(&bytes))),
+        Ok(bytes) => plan_digest(path, &bytes).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(source) => Err(HostError::Io {
             path: path.to_owned(),
@@ -472,6 +497,18 @@ pub(crate) fn check_reviewed(
     now: &Preconditions,
 ) -> Result<(), InstallError> {
     reviewed.map_or(Ok(()), |reviewed| {
+        // A file without its managed header is also absent from the new plan.
+        for (path, file) in &reviewed.files {
+            if file.leaves.is_none()
+                && !now.files.contains_key(path)
+                && !fs::symlink_metadata(path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                return Err(InstallError::Stale(
+                    zeatend_plan::precondition::Stale::File(path.clone()),
+                ));
+            }
+        }
         reviewed.check(now).map_err(InstallError::Stale)
     })
 }
@@ -569,15 +606,22 @@ pub(crate) async fn installed_release(path: &Path) -> Option<String> {
     release_tag(&cmd::version_output(path).await)
 }
 
-/// What `install_release` would install: the binary when it is not the planned release, or the
-/// K3s unit when it is missing.
-fn release_pending(cluster: &ClusterPlan, unit: &str, installed: Option<&str>) -> Option<String> {
+/// What `install_release` would install: the binary when it is not the planned release, or a
+/// missing unit.
+fn release_pending(
+    root: &Path,
+    cluster: &ClusterPlan,
+    unit: &str,
+    installed: Option<&str>,
+) -> Option<String> {
     let binary = Path::new(cluster.distribution.distribution().layout().binary);
-    // `install.sh` writes the K3s unit; RKE2's comes in its tarball.
-    let unit_file = format!("/etc/systemd/system/{unit}.service");
+    let unit_file = match cluster.distribution {
+        Rancher::K3s => format!("/etc/systemd/system/{unit}.service"),
+        Rancher::Rke2 => format!("{PREFIX}/lib/systemd/system/{unit}.service"),
+    };
     if installed != Some(cluster.version.as_str()) {
         Some(binary.display().to_string())
-    } else if cluster.distribution == Rancher::K3s && !Path::new(&unit_file).exists() {
+    } else if !root.join(unit_file.trim_start_matches('/')).is_file() {
         Some(unit_file)
     } else {
         None
@@ -657,7 +701,7 @@ pub(crate) fn planned_release(
     installed: Option<&str>,
     findings: &mut Vec<Check>,
 ) -> Option<String> {
-    let pending = release_pending(cluster, unit, installed)?;
+    let pending = release_pending(Path::new("/"), cluster, unit, installed)?;
     if cluster.distribution == Rancher::K3s {
         findings.extend(environment_warning(Path::new("/etc/systemd/system"), unit));
     }
@@ -686,7 +730,7 @@ pub(crate) async fn install_cluster(
     let distribution = cluster.distribution;
     let unit = install.unit();
     let installed = installed_release(Path::new(distribution.distribution().layout().binary)).await;
-    let release = release_pending(cluster, unit, installed.as_deref()).is_some();
+    let release = release_pending(Path::new("/"), cluster, unit, installed.as_deref()).is_some();
 
     steps.start(Step::Download)?;
     output::note(&format!(
@@ -850,6 +894,33 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn an_active_server_still_waits_for_its_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("kubectl");
+        let script = r#"#!/bin/sh
+case "$2 $3" in
+    "get --raw=/readyz") echo ok ;;
+    "get node") echo "$4" > "${1#--kubeconfig=}"; cat "$0.json" ;;
+    *) exit 1 ;;
+esac
+"#;
+        files::write(&binary, 0o755, script.as_bytes()).unwrap();
+        fs::write(
+            binary.with_extension("json"),
+            include_bytes!("../fixtures/node.json"),
+        )
+        .unwrap();
+        let queried = dir.path().join("queried");
+        let kubectl = Kubectl::new(binary, &queried);
+        let waiting = wait_server_ready(&kubectl, "k3s-1", None);
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read_to_string(queried).unwrap(), "k3s-1\n");
+    }
+
+    #[tokio::test]
     async fn a_missing_binary_is_outdated() {
         let dir = tempfile::tempdir().unwrap();
         assert!(binary_outdated(&dir.path().join("kubesolo"), "v1.0.0").await);
@@ -867,6 +938,33 @@ mod tests {
         assert!(error.contains("not an install record"), "{error}");
     }
 
+    #[tokio::test]
+    async fn a_retry_keeps_the_binary_and_updates_the_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("k3s");
+        let old = Record::new(Distribution::K3s, "v1.36.5+k3s1");
+        write_record(dir.path(), &old).unwrap();
+        files::write(
+            &binary,
+            0o755,
+            b"#!/bin/sh\necho 'k3s version v1.36.6+k3s1'\n",
+        )
+        .unwrap();
+        let mut facts = test_facts();
+        facts.record = read_record(dir.path()).unwrap();
+        facts.installed = installed_release(&binary).await;
+        let config = Config::parse("version: v1.36.6+k3s1").unwrap();
+        let retry = plan::plan(&config, &facts).unwrap();
+        let record = Record::new(retry.distribution, retry.release.version());
+        let checks =
+            preconditions(&[], &[], facts.installed, facts.record.as_ref(), &record).unwrap();
+        assert_eq!(checks.release.found, checks.release.leaves);
+        assert_eq!(checks.record.found, Some((&old).into()));
+        assert_eq!(checks.record.leaves, Some((&record).into()));
+        write_record(dir.path(), &record).unwrap();
+        assert_eq!(read_record(dir.path()).unwrap(), Some(record));
+    }
+
     #[test]
     fn a_restart_stays_owed_until_the_service_restarts() {
         let dir = tempfile::tempdir().unwrap();
@@ -881,19 +979,103 @@ mod tests {
         restarted(state).unwrap();
     }
 
-    #[tokio::test]
-    async fn a_reviewed_plan_applies_until_a_file_it_writes_changes() {
+    #[test]
+    fn rke2_needs_the_packaged_unit_for_each_role() {
+        let config = Config::parse("distribution: rke2").unwrap();
+        let plan = plan::plan(&config, &test_facts()).unwrap();
+        let Release::Cluster(cluster) = plan.release else {
+            unreachable!()
+        };
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.yaml");
-        fs::write(&path, "old").unwrap();
-        let files = [HostFile {
-            path: path.display().to_string(),
-            mode: 0o600,
-            content: "new".to_owned(),
-        }];
-        let binary = dir.path().join("k3s");
-        let record = Record::new(Rancher::K3s.into(), "v1.37.2+k3s1");
-        let facts = plan::Facts {
+        for unit in ["rke2-server", "rke2-agent"] {
+            let pending = |version| release_pending(dir.path(), &cluster, unit, version);
+            let path = format!("usr/local/lib/systemd/system/{unit}.service");
+            assert_eq!(pending(Some(&cluster.version)), Some(format!("/{path}")));
+            let file = dir.path().join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "[Unit]").unwrap();
+            assert_eq!(pending(Some(&cluster.version)), None);
+            assert_eq!(pending(None).as_deref(), Some("/usr/local/bin/rke2"));
+        }
+    }
+
+    #[test]
+    fn a_reviewed_removal_accepts_only_the_original_or_absent_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("zeatend-proxy.env");
+        fs::write(&file, zeatend_plan::registry::HEADER).unwrap();
+        let record = Record::new(Distribution::K3s, "v1.36.5+k3s1");
+        let removed = [file.display().to_string()];
+        let reviewed = preconditions(&[], &removed, None, None, &record).unwrap();
+        check_reviewed(Some(&reviewed), &reviewed).unwrap();
+        fs::write(&file, format!("{}edited", zeatend_plan::registry::HEADER)).unwrap();
+        let edited = preconditions(&[], &removed, None, None, &record).unwrap();
+        assert!(matches!(
+            check_reviewed(Some(&reviewed), &edited),
+            Err(InstallError::Stale(Stale::File(_)))
+        ));
+        fs::write(&file, "edited").unwrap();
+        let now = preconditions(&[], &[], None, None, &record).unwrap();
+        assert!(check_reviewed(Some(&reviewed), &now).is_err());
+        fs::remove_file(file).unwrap();
+        check_reviewed(Some(&reviewed), &now).unwrap();
+    }
+
+    #[test]
+    fn registry_digests_ignore_only_passwords() {
+        for distribution in [
+            Distribution::K3s,
+            Distribution::Rke2,
+            Distribution::KubeSolo,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let record = Record::new(distribution, distribution.pinned_version());
+            let digest = |user: &str, password: &str| {
+                let mut facts = test_facts();
+                facts.registry_passwords.insert(
+                    "r.example.com".into(),
+                    zeatend_plan::registry::Password(password.to_owned()),
+                );
+                let config = Config::parse(&format!(
+                    "distribution: {}\nregistryHosts:\n  r.example.com:\n    username: {user}\n    passwordFile: /etc/zeatend/pw",
+                    distribution.id()
+                )).unwrap();
+                let mut file = plan::plan(&config, &facts)
+                    .unwrap()
+                    .host_files
+                    .into_iter()
+                    .find(|f| f.path.ends_with("registries.yaml") || f.path.ends_with("hosts.toml"))
+                    .unwrap();
+                file.path = dir
+                    .path()
+                    .join(Path::new(&file.path).file_name().unwrap())
+                    .display()
+                    .to_string();
+                fs::write(&file.path, &file.content).unwrap();
+                let files = [file];
+                let result = preconditions(&files, &[], None, None, &record).unwrap();
+                let change = &result.files[&files[0].path];
+                let removal = preconditions(
+                    &[],
+                    std::slice::from_ref(&files[0].path),
+                    None,
+                    None,
+                    &record,
+                )
+                .unwrap();
+                assert_eq!(removal.files[&files[0].path].found, change.found);
+                assert_eq!(change.found, change.leaves);
+                assert!(change.found.is_some());
+                change.clone()
+            };
+            let first = digest("robot", "one");
+            assert_eq!(first, digest("robot", "two\nlines"));
+            assert_ne!(first, digest("other", "one"));
+        }
+    }
+
+    fn test_facts() -> plan::Facts {
+        plan::Facts {
             arch: "amd64".to_owned(),
             hostname: "vps-1".to_owned(),
             node_name: None,
@@ -902,6 +1084,7 @@ mod tests {
             node_ips: Vec::new(),
             external_ips: Vec::new(),
             record: None,
+            installed: None,
             kubernetes: None,
             apparmor_restricts_unconfined: false,
             inotify_max_user_watches: 0,
@@ -910,25 +1093,33 @@ mod tests {
             longhorn: None,
             registry_files: Vec::new(),
             registry_passwords: std::collections::BTreeMap::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_reviewed_plan_applies_until_a_file_it_writes_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        fs::write(&path, "old").unwrap();
+        let files = [HostFile {
+            path: path.display().to_string(),
+            mode: 0o600,
+            content: "new".to_owned(),
+        }];
+        let record = Record::new(Rancher::K3s.into(), "v1.37.2+k3s1");
+        let facts = test_facts();
         let mut plan = plan::plan(&Config::parse("{}").unwrap(), &facts).unwrap();
-        plan.preconditions = preconditions(&files, &[], &binary, None, &record)
-            .await
-            .unwrap();
+        plan.preconditions = preconditions(&files, &[], None, None, &record).unwrap();
         let plan_file = dir.path().join("plan.json");
         fs::write(&plan_file, serde_json::to_string_pretty(&plan).unwrap()).unwrap();
         let reviewed = read_reviewed(&plan_file).unwrap();
         assert_eq!(reviewed, plan.preconditions);
 
-        let now = preconditions(&files, &[], &binary, None, &record)
-            .await
-            .unwrap();
+        let now = preconditions(&files, &[], None, None, &record).unwrap();
         check_reviewed(Some(&reviewed), &now).unwrap();
 
         fs::write(&path, "edited").unwrap();
-        let now = preconditions(&files, &[], &binary, None, &record)
-            .await
-            .unwrap();
+        let now = preconditions(&files, &[], None, None, &record).unwrap();
         assert!(matches!(
             check_reviewed(Some(&reviewed), &now),
             Err(InstallError::Stale(Stale::File(changed))) if changed == files[0].path
