@@ -16,6 +16,7 @@ case "$distribution" in
 esac
 unit="$distribution"
 [[ "$distribution" == rke2 ]] && unit=rke2-server
+step="prepare the runner"
 
 # On failure, print what the cluster was doing, so the log explains it without a rerun.
 dump() {
@@ -34,14 +35,20 @@ dump() {
 }
 on_exit() {
   local code=$?
-  ((code == 0)) || dump
+  if [[ -n "${PROXY_PID:-}" ]]; then kill "$PROXY_PID" || true; fi
+  if ((code != 0)); then
+    echo "::error::$distribution: $step failed (exit $code)" >&2
+    dump
+  fi
   exit "$code"
 }
 trap on_exit EXIT
 
+step="build zeatend and prepare the JWT issuer"
 cargo build --locked -p zeatend
 zeatend="$PWD/target/debug/zeatend"
-config="$(mktemp -d)/config.yaml"
+work="$(mktemp -d)"
+config="$work/config.yaml"
 
 # A test JWT issuer: crates/zeatend/tests/kubernetes.rs serves it on 127.0.0.1:8943 with this
 # certificate, and the API server trusts it through apiServer.authenticationConfig.
@@ -82,9 +89,65 @@ jwt_test() {
 }
 write_config "[kubernetes]"
 
+step="plan the install"
 sudo "$zeatend" --config "$config" plan
-sudo "$zeatend" --config "$config" apply --foreground
 
+if [[ "$distribution" == k3s ]]; then
+  # Hold the download open while the transient unit still exists.
+  step="wait for the install unit to contact the local proxy"
+  coproc PROXY { exec socat TCP4-LISTEN:18444,bind=127.0.0.1,reuseaddr STDIO; }
+  password=ci-only-proxy-password
+  HTTPS_PROXY="http://ci:$password@127.0.0.1:18444" sudo --preserve-env=HTTPS_PROXY \
+    "$zeatend" --no-telemetry --config "$work/default-k3s.yaml" apply >/dev/null 2>&1 &
+  client=$!
+  read -r -t 45 request <&"${PROXY[0]}"
+  [[ "$request" == 'CONNECT '* ]]
+
+  step="check the install unit properties for the proxy password"
+  properties="$(sudo systemctl show --all 'zeatend-install-*.service')"
+  pid="$(sudo systemctl show -p MainPID --value 'zeatend-install-*.service')"
+  [[ "$pid" =~ ^[1-9][0-9]*$ && -n "$properties" && "$properties" != *"$password"* ]]
+  step="check the install process arguments for the proxy password"
+  args="$(sudo cat "/proc/$pid/cmdline" | tr '\0' ' ')"
+  [[ "$args" == *'apply --foreground'* && "$args" != *"$password"* ]]
+  kill "$PROXY_PID"
+  step="check the failed download through the closed proxy"
+  status=0
+  wait "$client" || status=$?
+  # The proxy closed the connection. The download must have failed as unreachable.
+  [[ "$status" == 3 ]]
+fi
+
+if [[ "$distribution" == rke2 ]]; then
+  step="interrupt the RKE2 install before the first start"
+  state=/var/lib/rancher/zeatend
+  service=/usr/local/lib/systemd/system/rke2-server.service
+  block=/run/systemd/system/rke2-server.service.d/ci-stop.conf
+  sudo mkdir -p "$(dirname "$block")"
+  printf '[Unit]\nRefuseManualStart=yes\n' | sudo tee "$block" >/dev/null
+  status=0
+  sudo "$zeatend" --config "$config" apply --foreground 2>&1 | tee "$work/install.log" || status=$?
+  sudo rm "$block"
+  [[ "$status" == 2 ]]
+  grep -Fq "error: systemctl enable --now $unit" "$work/install.log"
+  sudo test -x /usr/local/bin/rke2
+  sudo test -f "$state/restart-owed"
+  sudo test ! -e "$state/record.json"
+  # Leave the binary but no unit, as after a partial extraction.
+  sudo mv "$service" "$work/rke2-server.service"
+  sudo systemctl daemon-reload
+fi
+
+step="finish the install"
+sudo "$zeatend" --config "$config" apply --foreground
+if [[ "$distribution" == rke2 ]]; then
+  step="check the restored RKE2 unit and install record"
+  sudo cmp "$work/rke2-server.service" "$service"
+  sudo test -s "$state/record.json"
+  sudo test ! -e "$state/restart-owed"
+fi
+
+step="check the node and run doctor"
 kubeconfig="$(mktemp)"
 sudo install -m 0600 -o "$(id -u)" "$admin" "$kubeconfig"
 export KUBECONFIG="$kubeconfig"
@@ -96,11 +159,14 @@ sudo "$zeatend" --config "$config" doctor || status=$?
 # KubeSolo enforces no NetworkPolicy (crates/zeatend-plan/src/kubesolo.rs), so it has no
 # isolation to test.
 if [[ "$distribution" != kubesolo ]]; then
+  step="test network policies"
   cargo nextest run --locked --run-ignored only -E 'binary(kubernetes) and not test(trusted_issuer)'
 fi
+step="test the JWT issuer"
 jwt_test kubernetes
 
 # Repair a running unit left disabled by an earlier upgrade without restarting it.
+step="enable the running unit without restarting it"
 sudo systemctl is-enabled --quiet "$unit"
 before="$(systemctl show -p InvocationID --value "$unit")"
 sudo systemctl disable "$unit"
@@ -110,18 +176,20 @@ sudo systemctl is-enabled --quiet "$unit"
 
 # A missing K3s unit runs the same installer as an upgrade while K3s is active.
 if [[ "$distribution" == k3s ]]; then
+  step="plan the missing K3s unit repair"
   echo 'MANAGED_SENTINEL=installer-value' | sudo tee -a /etc/systemd/system/k3s.service.env >/dev/null
   sudo install -m 0600 /dev/null /etc/rancher/k3s/snapshots.env
   echo 'OPERATOR_SENTINEL=operator-value' | sudo tee /etc/rancher/k3s/snapshots.env >/dev/null
   sudo mkdir -p /etc/systemd/system/k3s.service.d
   printf '[Service]\nEnvironmentFile=/etc/rancher/k3s/snapshots.env\n' |
     sudo tee /etc/systemd/system/k3s.service.d/90-snapshots.conf >/dev/null
-  sudo mv /etc/systemd/system/k3s.service "$(dirname "$config")/k3s.service"
+  sudo mv /etc/systemd/system/k3s.service "$work/k3s.service"
   plan="$(sudo "$zeatend" --config "$config" plan --output json)"
   [[ "$plan" == *service.environmentReplaced* && "$plan" != *installer-value* && "$plan" != *operator-value* ]]
 fi
 
 # A changed issuer list is written again: the issuer's tokens are now for another audience.
+step="apply the new JWT audience"
 write_config "[zeatend-test]"
 sudo "$zeatend" --config "$config" plan
 sudo "$zeatend" --config "$config" apply --foreground
@@ -130,8 +198,38 @@ if [[ "$distribution" == k3s ]]; then
   pid="$(systemctl show -p MainPID --value k3s)"
   sudo grep -zqx 'OPERATOR_SENTINEL=operator-value' "/proc/$pid/environ"
 fi
+step="test the new JWT audience"
 jwt_test zeatend-test
+
+if [[ "$distribution" == k3s ]]; then
+  step="interrupt uninstall after the K3s volumes move"
+  storage=/var/lib/rancher/k3s/storage
+  stash=/var/lib/rancher/.zeatend-kept-k3s-storage
+  uninstall=/usr/local/bin/k3s-uninstall.sh
+  sudo mkdir -p "$storage"
+  echo "keep this volume" >"$work/data"
+  sudo cp "$work/data" "$storage/ci-data"
+  # Zeatend runs this script immediately after moving the volumes.
+  sudo chmod a-x "$uninstall"
+  status=0
+  sudo "$zeatend" --config "$config" uninstall --yes 2>&1 | tee "$work/uninstall.log" || status=$?
+  sudo chmod +x "$uninstall"
+  [[ "$status" == 2 ]]
+  grep -Fq "error: $uninstall" "$work/uninstall.log"
+  sudo cmp "$work/data" "$stash/ci-data"
+  sudo test ! -e "$storage"
+
+  step="resume uninstall and check the restored K3s volumes"
+  sudo "$zeatend" --config "$config" uninstall --yes
+  sudo test ! -e "$uninstall"
+  sudo cmp "$work/data" "$storage/ci-data"
+  sudo test ! -e "$stash"
+fi
+step="uninstall and delete volumes"
 sudo "$zeatend" --config "$config" uninstall --yes --delete-volumes
+if [[ "$distribution" == k3s ]]; then
+  sudo test ! -e "$storage"
+fi
 if sudo systemctl is-active --quiet "$distribution" "$distribution-server" 2>/dev/null; then
   echo "$distribution still runs after uninstall" >&2
   exit 1
