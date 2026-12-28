@@ -134,9 +134,33 @@ Zeatend 不执行备份。需要备份两部分：集群的数据存储，以及
 | RKE2 | etcd。每台服务器节点在 00:00 和 12:00 创建快照，保留 5 份，存放在 `/var/lib/rancher/rke2/server/db/snapshots/`。 | 将快照和令牌 `/var/lib/rancher/rke2/server/token` 复制到服务器之外。运行 `sudo rke2 etcd-snapshot save` 可立即创建快照。 |
 | KubeSolo | `/var/lib/kubesolo/kine/db/` 中的 SQLite | 停止 KubeSolo 后，备份 `/var/lib/kubesolo`，其中也包含证书。 |
 
-没有对应令牌的备份无法还原。将备份和令牌都存放在服务器之外，并像管理员 kubeconfig 一样保密。还原方法见 [K3s](https://docs.k3s.io/datastore/backup-restore) 和 [RKE2](https://docs.rke2.io/datastore/backup_restore) 文档。
+没有对应令牌的备份无法还原。将备份、令牌和 `/etc/zeatend/config.yaml` 都存放在服务器之外，并像管理员 kubeconfig 一样保密。还原方法见 [K3s](https://docs.k3s.io/datastore/backup-restore) 和 [RKE2](https://docs.rke2.io/datastore/backup_restore) 文档。
 
 默认 `local-path` 存储类的卷是创建卷的节点上的文件夹，例如 `/var/lib/rancher/k3s/storage`。详见 [Zeatend 写入的文件](../reference/hosts.mdx#zeatend-写入的文件)。
+
+### 把使用 SQLite 的 K3s 还原到新服务器
+
+先把备份放好，再安装 K3s。如果 K3s 已经装过，文件夹里的文件会比还原的数据新，K3s 就不会启动，并显示 `newer than datastore and could cause a cluster outage`。
+
+需要的文件有 `db` 文件夹、`token`，以及之前保存的 `/etc/zeatend/config.yaml`。在新服务器上用 root 操作：
+
+1. [安装 Zeatend](../get-started/install.mdx)，先不要运行 `zeatend apply`。把 `config.yaml` 放到 `/etc/zeatend/`，里面如果写了旧服务器的地址，就改成新的。
+2. 把备份复制到 K3s 读取的位置，再安装 K3s：
+
+   ```sh
+   mkdir -p /var/lib/rancher/k3s/server
+   cp -a db token /var/lib/rancher/k3s/server/
+   zeatend apply
+   ```
+
+3. 新服务器的主机名不同时，删除旧节点。大约一分钟后，原来的 Pod 就会在新服务器上启动：
+
+   ```sh
+   kubectl get nodes
+   kubectl delete node <旧节点>
+   ```
+
+数据存储保存 Kubernetes 对象，包括 Secret，但没有卷里的文件。把 DNS 记录指向新服务器后，再用各自的备份还原卷和数据库。
 
 ## 重启前
 
