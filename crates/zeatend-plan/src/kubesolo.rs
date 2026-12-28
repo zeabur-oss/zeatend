@@ -192,8 +192,8 @@ fn unit(options: &Options) -> String {
 /// pins each Pod to the node, so Jobs need no rule.
 ///
 /// `KubeSolo` writes its rules again some seconds after the API answers. The first patch takes out
-/// the rule of the last start, so that the wait sees the new one. A failure doesn't stop
-/// `KubeSolo`.
+/// the rule of the last start, so that the wait sees the new one. On the first start it can take
+/// out the only one, and the wait ends without a new one. A failure doesn't stop `KubeSolo`.
 fn leave_jobs_alone() -> String {
     let layout = Distribution::KubeSolo.layout();
     let kubectl = format!(
@@ -211,7 +211,7 @@ fn leave_jobs_alone() -> String {
         patch.clone(),
         format!("{kubectl} wait --for=create {webhook} --timeout=60s"),
         format!(
-            "{kubectl} wait --for=jsonpath={{.webhooks[0].rules[0].resources[-1:]}}=jobs {webhook} --timeout=60s"
+            "{kubectl} wait --for=jsonpath={{.webhooks[0].rules[0].resources[-1:]}}=jobs {webhook} --timeout=30s"
         ),
         patch,
     ]
