@@ -99,6 +99,10 @@ fn config(options: &Options) -> RancherConfig {
             "{}/audit-policy.yaml",
             RKE2.distribution().layout().config_dir
         )),
+        // Replaces RKE2's own list, which is NodeRestriction.
+        kube_apiserver_arg: vec![
+            "enable-admission-plugins=NodeRestriction,DenyServiceExternalIPs".to_owned(),
+        ],
         kubelet_arg: Rancher::kubelet_args(&options.tuning, true),
         control_plane_resource_requests: control_plane_requests(),
         tls_san: options.tls_san.clone(),
@@ -223,7 +227,10 @@ mod tests {
             serde_saphyr::from_str(&files[at("/rke2/config.yaml")].content).unwrap();
         assert_eq!(
             config["kube-apiserver-arg"],
-            serde_json::json!([format!("authentication-config={path}")])
+            serde_json::json!([
+                "enable-admission-plugins=NodeRestriction,DenyServiceExternalIPs",
+                format!("authentication-config={path}")
+            ])
         );
         assert_eq!(
             config["kube-apiserver-extra-mount"],

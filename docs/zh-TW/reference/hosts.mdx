@@ -69,6 +69,8 @@ Zeatend 只會依照 CIS 基準強化 K3s 和 RKE2 的安全性。
 
 K3s 伺服器還會寫入 `/etc/rancher/k3s/admission.yaml`、`/var/lib/rancher/k3s/server/manifests/` 裡的清單 `zeabur-cis.yaml` 和 `zeatend-servicelb-policy.yaml`，以及記憶體設定 `/etc/systemd/system/k3s.service.d/zeatend-memory.conf`。RKE2 伺服器會在 `/var/lib/rancher/rke2/server/manifests/` 寫入 `zeatend-servicelb-policy.yaml`。KubeSolo 會寫入服務檔 `/etc/systemd/system/kubesolo.service`。
 
+K3s 和 RKE2 伺服器會拒絕 Service 新增 `externalIPs`，由 Kubernetes 內建的准入外掛 `DenyServiceExternalIPs` 檢查。要對外開放 Service，請用 Ingress 或 LoadBalancer 類型的 Service。原本已有的 `externalIPs` 可以繼續使用。KubeSolo 沒有這項設定。
+
 如果系統用 AppArmor 限制未受約束的程式，例如 Ubuntu 26.04，每個節點還會寫入 containerd 的 AppArmor 設定檔 `/etc/apparmor.d/cri-containerd.apparmor.d`。
 
 下載資料夾裡的安裝紀錄 `record.json` 會記錄 Zeatend 版本、發行版與安裝的發行版本。`zeatend doctor` 和升級都會讀取這份紀錄。

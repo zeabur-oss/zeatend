@@ -122,6 +122,36 @@ mod tests {
         false
     }
 
+    /// `externalIPs` on a Service takes traffic for an address that the namespace does not own, so
+    /// K3s and RKE2 run with the admission plugin `DenyServiceExternalIPs`.
+    #[test]
+    #[ignore = "needs a cluster that zeatend installed; see the module documentation"]
+    fn a_service_with_external_ips_is_refused() {
+        let service = |spec: Value| {
+            let object = json!({
+                "apiVersion": "v1",
+                "kind": "Service",
+                "metadata": {"name": "zeatend-external-ips", "namespace": "default"},
+                "spec": spec,
+            });
+            kubectl(
+                &["create", "--dry-run=server", "-f", "-"],
+                &object.to_string(),
+            )
+        };
+        let ports = json!([{"port": 80}]);
+        let plain = service(json!({"ports": ports}));
+        assert!(
+            plain.status.success(),
+            "{}",
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        let refused = service(json!({"ports": ports, "externalIPs": ["203.0.113.7"]}));
+        let error = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success(), "the Service was accepted");
+        assert!(error.contains("externalIPs"), "{error}");
+    }
+
     /// A Pod in a namespace with default-deny ingress and an allow rule for its own namespace takes
     /// connections from that namespace only. The policy controller covers a new Pod about a second
     /// after it is Ready, so the test waits for the first refusal and then checks that every later
