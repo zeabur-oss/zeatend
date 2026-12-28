@@ -156,7 +156,8 @@ fn config(options: &Options) -> RancherConfig {
         secrets_encryption: Some(true),
         write_kubeconfig_mode: Some("0600"),
         kube_apiserver_arg: vec![
-            "enable-admission-plugins=NodeRestriction,EventRateLimit".to_owned(),
+            "enable-admission-plugins=NodeRestriction,EventRateLimit,DenyServiceExternalIPs"
+                .to_owned(),
             format!("admission-control-config-file={dir}/admission.yaml"),
             format!("audit-policy-file={dir}/audit-policy.yaml"),
             format!("audit-log-path={AUDIT_LOG_DIR}/audit.log"),
@@ -380,7 +381,7 @@ mod tests {
         assert_eq!(config["secrets-encryption"], true);
         let apiserver = config["kube-apiserver-arg"].as_array().unwrap();
         for arg in [
-            "enable-admission-plugins=NodeRestriction,EventRateLimit",
+            "enable-admission-plugins=NodeRestriction,EventRateLimit,DenyServiceExternalIPs",
             "admission-control-config-file=/etc/rancher/k3s/admission.yaml",
             "audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log",
             "service-account-extend-token-expiration=false",

@@ -69,6 +69,8 @@ On K3s and RKE2, ServiceLB holds ports 80 and 443 on every node for a LoadBalanc
 
 K3s servers also get `/etc/rancher/k3s/admission.yaml`, the manifests `zeabur-cis.yaml` and `zeatend-servicelb-policy.yaml` in `/var/lib/rancher/k3s/server/manifests/`, and the memory settings `/etc/systemd/system/k3s.service.d/zeatend-memory.conf`. RKE2 servers get `zeatend-servicelb-policy.yaml` in `/var/lib/rancher/rke2/server/manifests/`. KubeSolo gets its service `/etc/systemd/system/kubesolo.service`.
 
+K3s and RKE2 servers refuse new `externalIPs` on Services, with Kubernetes’ admission plugin `DenyServiceExternalIPs`. To publish a Service, use an Ingress or a Service of type LoadBalancer. Existing `externalIPs` keep working. KubeSolo has no setting for this.
+
 On a system that restricts unconfined programs with AppArmor, such as Ubuntu 26.04, every node also gets containerd's AppArmor profile `/etc/apparmor.d/cri-containerd.apparmor.d`.
 
 The install record, `record.json` in the downloads folder, names the Zeatend version, the distribution and the release installed. `zeatend doctor` and upgrades read it.
