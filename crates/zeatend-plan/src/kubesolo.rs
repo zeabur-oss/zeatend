@@ -177,16 +177,46 @@ pub fn host_files(options: &Options) -> Result<Vec<HostFile>, PlanError> {
 }
 
 /// The unit of `KubeSolo`'s own installer, without its environment file, with the
-/// tuned `GOMEMLIMIT`.
+/// tuned `GOMEMLIMIT` and [`leave_jobs_alone`].
 fn unit(options: &Options) -> String {
-    UNIT_TEXT.replacen(
-        "ExecStart=",
-        &format!(
-            "{}ExecStart=",
-            options.tuning.environment().unwrap_or_default()
+    let environment = options.tuning.environment().unwrap_or_default();
+    UNIT_TEXT
+        .replacen("ExecStart=", &format!("{environment}ExecStart="), 1)
+        .replacen("KillMode=", &format!("{}KillMode=", leave_jobs_alone()), 1)
+}
+
+/// The commands after a start that take Jobs out of the rules of `KubeSolo`'s webhook.
+///
+/// The webhook adds a node selector to each new Job. helm-controller then finds that its install
+/// Job differs from the one it made, suspends it, and no `HelmChart` installs. The webhook also
+/// pins each Pod to the node, so Jobs need no rule.
+///
+/// `KubeSolo` writes its rules again some seconds after the API answers. The first patch takes out
+/// the rule of the last start, so that the wait sees the new one. A failure doesn't stop
+/// `KubeSolo`.
+fn leave_jobs_alone() -> String {
+    let layout = Distribution::KubeSolo.layout();
+    let kubectl = format!(
+        "{} --kubeconfig={}",
+        layout.kubectl, layout.admin_kubeconfig
+    );
+    let webhook = "mutatingwebhookconfiguration/webhook.kubesolo.io";
+    let patch = format!(
+        r#"{kubectl} patch {webhook} --type=json '--patch=[{{"op":"test","path":"/webhooks/0/rules/0/resources/2","value":"jobs"}},{{"op":"remove","path":"/webhooks/0/rules/0/resources/2"}}]'"#
+    );
+    [
+        format!(
+            "/bin/sh -c 'for i in $$(seq 150); do {kubectl} get --raw=/readyz && break; sleep 2; done >/dev/null 2>&1'"
         ),
-        1,
-    )
+        patch.clone(),
+        format!("{kubectl} wait --for=create {webhook} --timeout=60s"),
+        format!(
+            "{kubectl} wait --for=jsonpath={{.webhooks[0].rules[0].resources[-1:]}}=jobs {webhook} --timeout=60s"
+        ),
+        patch,
+    ]
+    .map(|command| format!("ExecStartPost=-{command}\n"))
+    .concat()
 }
 
 const UNIT_TEXT: &str = "# Written by zeatend; `zeatend apply` writes it again.

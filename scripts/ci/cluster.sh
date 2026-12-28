@@ -156,6 +156,16 @@ kubectl get nodes -o wide
 status=0
 sudo "$zeatend" --config "$config" doctor || status=$?
 ((status <= 1)) || { echo "zeatend doctor exited $status" >&2; exit 1; }
+if [[ "$distribution" == kubesolo ]]; then
+  # A node selector that KubeSolo adds to a Job keeps helm-controller from installing any chart.
+  # The first start creates KubeSolo's webhook, and each later one writes its rules again.
+  step="check that KubeSolo leaves Jobs as they are"
+  for start in first later; do
+    if [[ "$start" == later ]]; then sudo systemctl restart "$unit"; fi
+    selector="$(kubectl create job probe --image=probe --dry-run=server -o jsonpath='{.spec.template.spec.nodeSelector}')"
+    [[ -z "$selector" ]] || { echo "after the $start start: $selector" >&2; exit 1; }
+  done
+fi
 # KubeSolo enforces no NetworkPolicy (crates/zeatend-plan/src/kubesolo.rs), so it has no
 # isolation to test.
 if [[ "$distribution" != kubesolo ]]; then
