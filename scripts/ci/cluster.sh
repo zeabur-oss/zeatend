@@ -3,6 +3,9 @@
 # applies again and uninstalls. It changes the host: run it on a disposable machine only.
 #
 #   scripts/ci/cluster.sh <k3s|rke2|kubesolo>
+#
+# cluster-vm.sh runs it in a virtual machine without Cargo, with ZEATEND_BIN and ZEATEND_TESTS (a
+# nextest archive) set.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
@@ -45,8 +48,8 @@ on_exit() {
 trap on_exit EXIT
 
 step="build zeatend and prepare the JWT issuer"
-cargo build --locked -p zeatend
-zeatend="$PWD/target/debug/zeatend"
+zeatend="${ZEATEND_BIN:-$PWD/target/debug/zeatend}"
+if [[ -z "${ZEATEND_BIN:-}" ]]; then cargo build --locked -p zeatend; fi
 work="$(mktemp -d)"
 config="$work/config.yaml"
 
@@ -83,9 +86,15 @@ write_config() {
     echo "          groups: {claim: groups, prefix: \"zeabur:\"}"
   } >"$config"
 }
+cluster_tests() {
+  if [[ -n "${ZEATEND_TESTS:-}" ]]; then
+    cargo-nextest nextest run --archive-file "$ZEATEND_TESTS" --workspace-remap . --run-ignored only -E "$1"
+  else
+    cargo nextest run --locked --run-ignored only -E "$1"
+  fi
+}
 jwt_test() {
-  ZEATEND_TEST_AUDIENCE="$1" cargo nextest run --locked --run-ignored only \
-    -E 'binary(kubernetes) and test(trusted_issuer)'
+  ZEATEND_TEST_AUDIENCE="$1" cluster_tests 'binary(kubernetes) and test(trusted_issuer)'
 }
 write_config "[kubernetes]"
 
@@ -160,7 +169,7 @@ sudo "$zeatend" --config "$config" doctor || status=$?
 # isolation to test.
 if [[ "$distribution" != kubesolo ]]; then
   step="test network policies"
-  cargo nextest run --locked --run-ignored only -E 'binary(kubernetes) and not test(trusted_issuer)'
+  cluster_tests 'binary(kubernetes) and not test(trusted_issuer)'
 fi
 step="test the JWT issuer"
 jwt_test kubernetes
