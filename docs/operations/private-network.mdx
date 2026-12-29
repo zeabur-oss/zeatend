@@ -25,7 +25,7 @@ List the host's interfaces and their addresses with `ip -br addr`. With the sett
 - On a server, advertises the interface's address to the cluster (`advertise-address`), so the pods reach the API server through the `kubernetes` Service over the private network. The address is in the family of the service network: IPv6 when `service-cidr` in `config.yaml.d/90-local.yaml` starts with an IPv6 range or the interface has no IPv4 address, else IPv4.
 - Uses the interface's addresses for the join address that `zeatend node add` prints, and reaches them directly when the node uses a proxy.
 
-`plan` shows the addresses on the `Node addresses` and `External` lines. Its host checks stop `apply` when the host has no interface of that name, when the interface has no address the node can register with, or when it's a [Tailscale interface](#tailscale). KubeSolo runs one node, so it doesn't take the setting.
+`plan` shows the addresses on the `Node addresses` and `External` lines. Its host checks stop `apply` when the host has no interface of that name, when the interface has no address the node can register with, or when it's a [Tailscale interface](#tailscale).
 
 Allow the [ports between the nodes](add-nodes.mdx#before-you-begin) on the private network. Only the ports that clients use, such as 80, 443 and 6443, need to be open on the public interface.
 

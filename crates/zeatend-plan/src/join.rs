@@ -8,7 +8,7 @@
 
 use serde::Serialize;
 
-use crate::cluster::{self, HostFile, PortUse, Rancher};
+use crate::cluster::{self, Distribution, HostFile, PortUse};
 use crate::config::{JoinConfig, Role};
 use crate::finding::{Check, Finding};
 use crate::plan::{ClusterPlan, Facts, cluster_plan};
@@ -30,10 +30,10 @@ pub const RTT_CRITICAL_US: u64 = 50_000;
 /// TCP ports on the server this node must reach. The first one is the join port; a node cannot
 /// join without it.
 #[must_use]
-pub fn server_ports(distribution: Rancher, role: Role) -> Vec<(u16, PortUse)> {
+pub fn server_ports(distribution: Distribution, role: Role) -> Vec<(u16, PortUse)> {
     let mut ports = match distribution {
-        Rancher::K3s => vec![(ports::API_SERVER, PortUse::K3sApiAndSupervisor)],
-        Rancher::Rke2 => vec![
+        Distribution::K3s => vec![(ports::API_SERVER, PortUse::K3sApiAndSupervisor)],
+        Distribution::Rke2 => vec![
             (ports::SUPERVISOR, PortUse::Rke2Supervisor),
             (ports::API_SERVER, PortUse::KubernetesApi),
         ],
@@ -198,7 +198,7 @@ const fn rtt_finding(rtt: Rtt, port: u16) -> Option<Finding> {
 }
 
 /// The ports this node listens on, without a probe.
-fn local_ports(distribution: Rancher, role: Role) -> Vec<Port> {
+fn local_ports(distribution: Distribution, role: Role) -> Vec<Port> {
     distribution
         .node_ports(role == Role::Server)
         .into_iter()
@@ -214,7 +214,7 @@ fn local_ports(distribution: Rancher, role: Role) -> Vec<Port> {
 /// The server's ports with what was found, a finding for closed ones besides the join port (a
 /// finding of its own), and the UDP port that cannot be checked.
 fn ports(
-    distribution: Rancher,
+    distribution: Distribution,
     role: Role,
     found: &[(u16, bool)],
     host: &str,
@@ -256,7 +256,7 @@ fn ports(
 /// What to tell before a node joins, on the server: the same messages `plan` shows on the new VM,
 /// less what only the VM can find out.
 #[must_use]
-pub fn advice(distribution: Rancher, role: Role) -> Vec<Finding> {
+pub fn advice(distribution: Distribution, role: Role) -> Vec<Finding> {
     let mut all = vec![Finding::SameRegion];
     all.extend(
         standing_findings(distribution, role)
@@ -268,7 +268,7 @@ pub fn advice(distribution: Rancher, role: Role) -> Vec<Finding> {
 
 /// What every join is told: the ports, UDP, high availability for servers, where volumes live on
 /// K3s.
-fn standing_findings(distribution: Rancher, role: Role) -> Vec<Finding> {
+fn standing_findings(distribution: Distribution, role: Role) -> Vec<Finding> {
     let mut findings = vec![
         Finding::JoinPorts { distribution },
         Finding::UdpUnchecked {
@@ -279,7 +279,7 @@ fn standing_findings(distribution: Rancher, role: Role) -> Vec<Finding> {
         findings.push(Finding::ServersHa);
     }
     // RKE2 has no storage class until the Zeabur Catalog installs one.
-    if distribution == Rancher::K3s {
+    if distribution == Distribution::K3s {
         findings.push(Finding::LocalStorage);
     }
     findings
@@ -288,7 +288,7 @@ fn standing_findings(distribution: Rancher, role: Role) -> Vec<Finding> {
 /// The files of `network.interface` and the node's addresses. Only a server deploys Canal's
 /// settings, which hold for the whole cluster.
 fn network_files(
-    distribution: Rancher,
+    distribution: Distribution,
     config: &JoinConfig,
     facts: &Facts,
 ) -> Result<Vec<HostFile>, PlanError> {
@@ -304,18 +304,22 @@ fn network_files(
         .into_iter()
         .collect();
     if config.join.role == Role::Server {
-        let written = facts.registry_files.contains(&Rancher::canal_config_path());
+        let written = facts
+            .registry_files
+            .contains(&Distribution::canal_config_path());
         files.extend(distribution.canal_config(interface, written)?);
     }
     Ok(files)
 }
 
 /// The interface Canal runs on after `apply`; only a server deploys Canal's settings.
-fn canal_iface(distribution: Rancher, config: &JoinConfig, facts: &Facts) -> Option<String> {
+fn canal_iface(distribution: Distribution, config: &JoinConfig, facts: &Facts) -> Option<String> {
     if config.join.role != Role::Server {
         return None;
     }
-    let written = facts.registry_files.contains(&Rancher::canal_config_path());
+    let written = facts
+        .registry_files
+        .contains(&Distribution::canal_config_path());
     distribution
         .canal_iface(config.network.interface.as_deref(), written)
         .map(str::to_owned)
@@ -336,7 +340,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
         &facts.facts,
         &join.node_names,
     )?;
-    let distribution = config.rancher()?;
+    let distribution = config.distribution;
     let mut findings: Vec<Finding> = node_name::localhost_note(&node_name, &facts.facts)
         .into_iter()
         .collect();
@@ -351,26 +355,18 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
     upgrade::check_release(
         facts.facts.installed.as_deref(),
         facts.facts.record.as_ref(),
-        distribution.into(),
+        distribution,
         &cluster.version,
     )?;
     if let Some(planned) = Kubernetes::parse(&cluster.version) {
-        upgrade::check_kubernetes(
-            facts.facts.kubernetes,
-            planned,
-            join.role,
-            distribution.into(),
-        )?;
+        upgrade::check_kubernetes(facts.facts.kubernetes, planned, join.role, distribution)?;
     }
 
-    let tuning = HostTuning::new(
-        distribution.into(),
-        MemoryPreset::of(facts.facts.memory_mib()),
-    );
+    let tuning = HostTuning::new(distribution, MemoryPreset::of(facts.facts.memory_mib()));
     let (mut host_files, unit) = match join.role {
         Role::Worker => (
             distribution.agent_files(&tuning)?,
-            distribution.distribution().layout().unit(Role::Worker),
+            distribution.layout().unit(Role::Worker),
         ),
         Role::Server => (
             distribution.server_files(&cluster::Options {
@@ -383,7 +379,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
                 disable: config.disable.clone(),
                 api_server: config.api_server.clone(),
             })?,
-            distribution.distribution().layout().server_unit,
+            distribution.layout().server_unit,
         ),
     };
     host_files.push(distribution.join_file(&join.server)?);
@@ -394,7 +390,7 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
     let mut direct = facts.facts.node_ips.clone();
     direct.push(host.clone());
     host_files.extend(config.registry(&facts.facts.registry_passwords).files(
-        distribution.into(),
+        distribution,
         join.role,
         &direct,
     )?);
@@ -427,9 +423,9 @@ pub fn plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, PlanErro
 ///
 /// # Errors
 ///
-/// Returns an error for an invalid server address or a single-node distribution.
+/// Returns an error for an invalid server address.
 pub fn connection_checks(config: &JoinConfig, facts: &JoinFacts) -> Result<Vec<Check>, PlanError> {
-    let distribution = config.rancher()?;
+    let distribution = config.distribution;
     let (host, port) =
         crate::config::server_address(&config.join.server, distribution.join_port())?;
     let mut findings = Vec::new();
@@ -440,7 +436,7 @@ pub fn connection_checks(config: &JoinConfig, facts: &JoinFacts) -> Result<Vec<C
 fn connection(
     config: &JoinConfig,
     facts: &JoinFacts,
-    distribution: Rancher,
+    distribution: Distribution,
     host: &str,
     port: u16,
     findings: &mut Vec<Finding>,
@@ -589,7 +585,7 @@ mod tests {
                     host: "10.0.0.5".to_owned()
                 },
                 &Finding::JoinPorts {
-                    distribution: Rancher::Rke2
+                    distribution: Distribution::Rke2
                 },
                 &Finding::UdpUnchecked { port: 8472 },
             ]
@@ -615,7 +611,7 @@ mod tests {
             serde_json::json!({"node-ip": ["10.0.0.6"], "node-external-ip": ["203.0.113.6"]})
         );
         // A worker deploys no manifests; a server writes Canal's interface as the first one does.
-        let canal = Rancher::canal_config_path();
+        let canal = Distribution::canal_config_path();
         assert!(!worker.host_file_paths.contains(&canal));
         assert_eq!(worker.canal_iface, None);
         let server = plan(
@@ -741,14 +737,14 @@ mod tests {
     #[test]
     fn the_advice_before_a_join_matches_the_plan() {
         let ports = Finding::JoinPorts {
-            distribution: Rancher::Rke2,
+            distribution: Distribution::Rke2,
         };
         assert_eq!(
-            advice(Rancher::Rke2, Role::Worker),
+            advice(Distribution::Rke2, Role::Worker),
             [Finding::SameRegion, ports.clone()]
         );
         assert_eq!(
-            advice(Rancher::Rke2, Role::Server),
+            advice(Distribution::Rke2, Role::Server),
             [Finding::SameRegion, ports, Finding::ServersHa]
         );
     }

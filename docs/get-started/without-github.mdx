@@ -10,17 +10,17 @@ This page installs a cluster with Zeatend on a server that can't reach GitHub or
 | What | From | Without direct access |
 | --- | --- | --- |
 | Zeatend | GitHub Releases | Download it on another computer and copy it to the server. |
-| The distribution: binary, image bundle and, for K3s, `install.sh` | GitHub Releases and `raw.githubusercontent.com`; for KubeSolo also `kubectl` from `dl.k8s.io` | `proxy.https`, an HTTPS proxy that reaches these hosts. |
+| The distribution: binary, image bundle and, for K3s, `install.sh` | GitHub Releases and `raw.githubusercontent.com` | `proxy.https`, an HTTPS proxy that reaches these hosts. |
 | The images of Zeabur OSS and your services | Their registries, such as Docker Hub and `ghcr.io` | `registryMirrors`, a mirror inside your network. |
 
-Each distribution release comes with an image bundle: `k3s-airgap-images-<arch>.tar.zst` for K3s, `rke2-images-core` and `rke2-images-canal` for RKE2, and the offline archive for KubeSolo. Zeatend downloads the bundle with the release, checks it against the digest built into Zeatend, and puts it where the distribution loads it at start. So CoreDNS, the network plugin and the other components the distribution packages start without a registry.
+Each distribution release comes with an image bundle: `k3s-airgap-images-<arch>.tar.zst` for K3s, and `rke2-images-core` and `rke2-images-canal` for RKE2. Zeatend downloads the bundle with the release, checks it against the digest built into Zeatend, and puts it where the distribution loads it at start. So CoreDNS, the network plugin and the other components the distribution packages start without a registry.
 
 The bundle holds only those images. Zeabur OSS and your services pull their images from their registries, so a server that can't reach them needs a mirror.
 
 ## Before you begin
 
 - **A computer with access to GitHub**, with GitHub CLI `gh`, cosign 3.0.5 or later and `sha256sum`, and SSH access to the server.
-- **An HTTPS proxy** that the server reaches and that reaches `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` and `raw.githubusercontent.com`, and for KubeSolo `dl.k8s.io` and `cdn.dl.k8s.io`. The proxy must accept the server by its IP address, without a user name or password, because Zeatend doesn't take credentials in the proxy URL.
+- **An HTTPS proxy** that the server reaches and that reaches `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` and `raw.githubusercontent.com`. The proxy must accept the server by its IP address, without a user name or password, because Zeatend doesn't take credentials in the proxy URL.
 - **A registry mirror**, such as a Harbor proxy cache or a registry that holds copies of the images you run.
 
 <Steps>
@@ -69,7 +69,7 @@ ssh <you>@<server> "tar -xzf zeatend-$version-linux-$arch.tar.gz zeatend && sudo
 On the server, create `/etc/zeatend` with `sudo install -d -m 0700 /etc/zeatend`, then write `/etc/zeatend/config.yaml` with the distribution and the proxy:
 
 ```yaml
-distribution: k3s # k3s, rke2 or kubesolo
+distribution: k3s # k3s or rke2
 proxy:
   https: http://proxy.example.internal:3128
   noProxy: [.example.internal]
@@ -86,7 +86,7 @@ sudo zeatend doctor
 Before the install, `doctor` names each file `apply` downloads. Every one should answer:
 
 ```text
-FAIL service            K3s, RKE2 and KubeSolo are not installed on this host; install with `sudo zeatend apply`
+FAIL service            K3s and RKE2 are not installed on this host; install with `sudo zeatend apply`
 ok   downloads          https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-airgap-images-amd64.tar.zst answers
 ```
 
@@ -151,7 +151,6 @@ sudo zeatend apply
 | --- | --- | --- |
 | K3s | `/etc/rancher/k3s/registries.yaml` | `/etc/rancher/k3s/zeatend-proxy.env`, read by a drop-in of `k3s.service` (`k3s-agent.service` on a worker) |
 | RKE2 | `/etc/rancher/rke2/registries.yaml` | `/etc/rancher/rke2/zeatend-proxy.env`, read by a drop-in of `rke2-server.service` or `rke2-agent.service` |
-| KubeSolo | `/var/lib/kubesolo/containerd/registry/<registry>/hosts.toml` | `/etc/kubesolo/zeatend-proxy.env`, read by a drop-in of `kubesolo.service` |
 
 The drop-in is `/etc/systemd/system/<unit>.service.d/zeatend-proxy.conf`. The files that hold credentials are mode 0600. When you change these settings, `apply` writes the files again and restarts the service. When you remove them, `apply` removes the files it wrote. A `registries.yaml` that you wrote yourself, without Zeatend's first line, stays as it is.
 
@@ -196,7 +195,7 @@ When the pod has run, delete it:
 sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml delete pod mirror-test
 ```
 
-On RKE2 and KubeSolo, use the `kubectl` and kubeconfig that `apply` printed.
+On RKE2, use the `kubectl` and kubeconfig that `apply` printed.
 
 </Step>
 </Steps>

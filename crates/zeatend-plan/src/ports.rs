@@ -14,8 +14,6 @@ pub const KUBELET: u16 = 10250;
 pub const ETCD_CLIENT: u16 = 2379;
 /// etcd, for its peers.
 pub const ETCD_PEER: u16 = 2380;
-/// `KubeSolo`'s webhook.
-pub const KUBESOLO_WEBHOOK: u16 = 10443;
 
 /// `https://<host>:<port>`, with an IPv6 address in brackets.
 #[must_use]

@@ -1,6 +1,6 @@
 //! The node's name in Kubernetes.
 //!
-//! K3s, RKE2 and `KubeSolo` name a node after the host name unless told otherwise. A host name
+//! K3s and RKE2 name a node after the host name unless told otherwise. A host name
 //! that changes, as some hypervisors and clouds do on reboot, registers a second node with the
 //! same address: the first goes `NotReady` and the network plugin refuses the address conflict.
 //! zeatend picks the name once and writes it into the distribution's configuration.

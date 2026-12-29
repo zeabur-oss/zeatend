@@ -1,7 +1,6 @@
 //! The steps of an install, in the order `apply` and `join` run them. `apply` announces each
 //! step from these lists.
 
-use crate::cluster::Distribution;
 use crate::telemetry;
 
 /// One step of an install.
@@ -13,15 +12,14 @@ pub enum Step {
     /// blacklist.
     PrepareLonghorn,
     /// The release, each file checked against its SHA-256: K3s's binary, `install.sh` and image
-    /// archive, RKE2's tarball and image archives, or `KubeSolo`'s archive and kubectl.
+    /// archive, or RKE2's tarball and image archives.
     Download,
     /// The configuration files, then `systemctl daemon-reload` when one changed.
     WriteFiles,
-    /// The `AppArmor` profile when the plan has one, and on K3s and RKE2 the kernel parameters,
-    /// the audit log directory of a K3s server and the `etcd` user of an RKE2 server.
+    /// The `AppArmor` profile when the plan has one, the kernel parameters, the audit log
+    /// directory of a K3s server and the `etcd` user of an RKE2 server.
     PrepareHost,
-    /// The binary: K3s's with its `install.sh`, which writes the unit, RKE2's tarball, or
-    /// `KubeSolo`'s binary.
+    /// The binary: K3s's with its `install.sh`, which writes the unit, or RKE2's tarball.
     InstallRelease,
     /// Enables and starts the unit, or restarts it when something changed.
     StartService,
@@ -32,16 +30,12 @@ pub enum Step {
     WaitRemoved,
     /// Makes the certificates in the server's `tls` directory readable by root only.
     ProtectCertificates,
-    /// Waits until `KubeSolo`'s `CoreDNS` and local-path provisioner run.
-    WaitAddons,
     /// Writes the install record that the next `plan` reads.
     WriteRecord,
-    /// Writes the kubeconfig that names the node, from `KubeSolo`'s admin kubeconfig.
-    WriteKubeconfig,
 }
 
-/// The steps of the first server of K3s or RKE2.
-const RANCHER_INSTALL: &[Step] = &[
+/// The steps of the first server.
+const INSTALL: &[Step] = &[
     Step::CheckHost,
     Step::PrepareLonghorn,
     Step::Download,
@@ -55,21 +49,7 @@ const RANCHER_INSTALL: &[Step] = &[
     Step::WriteRecord,
 ];
 
-/// The steps of `KubeSolo`, which has no `storage.longhorn`.
-const KUBESOLO_INSTALL: &[Step] = &[
-    Step::CheckHost,
-    Step::Download,
-    Step::WriteFiles,
-    Step::PrepareHost,
-    Step::InstallRelease,
-    Step::StartService,
-    Step::WaitReady,
-    Step::WaitAddons,
-    Step::WriteRecord,
-    Step::WriteKubeconfig,
-];
-
-/// The steps of a node that joins a K3s or RKE2 cluster.
+/// The steps of a node that joins a cluster.
 const JOIN: &[Step] = &[
     Step::CheckHost,
     Step::PrepareLonghorn,
@@ -83,15 +63,11 @@ const JOIN: &[Step] = &[
 ];
 
 impl Step {
-    /// The steps of `apply` on the first node of `distribution`, in order.
-    /// [`Self::PrepareLonghorn`] is there only with `longhorn`.
+    /// The steps of `apply` on the first node, in order. [`Self::PrepareLonghorn`] is there only
+    /// with `longhorn`.
     #[must_use]
-    pub fn install(distribution: Distribution, longhorn: bool) -> Vec<Self> {
-        let list = match distribution {
-            Distribution::K3s | Distribution::Rke2 => RANCHER_INSTALL,
-            Distribution::KubeSolo => KUBESOLO_INSTALL,
-        };
-        Self::keep(list, longhorn)
+    pub fn install(longhorn: bool) -> Vec<Self> {
+        Self::keep(INSTALL, longhorn)
     }
 
     /// The steps of `apply` on a node that joins a cluster, in order. [`Self::PrepareLonghorn`]
@@ -121,12 +97,9 @@ impl Step {
             | Self::PrepareHost
             | Self::InstallRelease
             | Self::StartService => Some(telemetry::Step::Install),
-            Self::WaitReady
-            | Self::WaitRemoved
-            | Self::ProtectCertificates
-            | Self::WaitAddons
-            | Self::WriteRecord
-            | Self::WriteKubeconfig => Some(telemetry::Step::Node),
+            Self::WaitReady | Self::WaitRemoved | Self::ProtectCertificates | Self::WriteRecord => {
+                Some(telemetry::Step::Node)
+            }
         }
     }
 
@@ -144,9 +117,7 @@ impl Step {
             Self::WaitReady => "wait-ready",
             Self::WaitRemoved => "wait-removed",
             Self::ProtectCertificates => "protect-certificates",
-            Self::WaitAddons => "wait-addons",
             Self::WriteRecord => "write-record",
-            Self::WriteKubeconfig => "write-kubeconfig",
         }
     }
 }
@@ -157,10 +128,8 @@ mod tests {
 
     #[test]
     fn only_a_node_with_storage_longhorn_prepares_for_longhorn() {
-        for distribution in [Distribution::K3s, Distribution::Rke2] {
-            assert!(Step::install(distribution, true).contains(&Step::PrepareLonghorn));
-            assert!(!Step::install(distribution, false).contains(&Step::PrepareLonghorn));
-        }
+        assert!(Step::install(true).contains(&Step::PrepareLonghorn));
+        assert!(!Step::install(false).contains(&Step::PrepareLonghorn));
         assert!(Step::join(true).contains(&Step::PrepareLonghorn));
         assert!(!Step::join(false).contains(&Step::PrepareLonghorn));
     }

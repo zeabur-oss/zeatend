@@ -1,4 +1,4 @@
-//! Install K3s, RKE2 or `KubeSolo` from one configuration file.
+//! Install K3s or RKE2 from one configuration file.
 
 mod apply;
 mod docs;
@@ -6,7 +6,6 @@ mod doctor;
 mod failure;
 mod i18n;
 mod join;
-mod kubesolo;
 mod load;
 mod node;
 mod output;
@@ -85,14 +84,13 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         plan: Option<PathBuf>,
     },
-    /// Remove K3s, RKE2 or KubeSolo and zeatend's files from this host. Volumes stay. Safe to run
-    /// again.
+    /// Remove K3s or RKE2 and zeatend's files from this host. Volumes stay. Safe to run again.
     Uninstall {
         /// Remove without asking first.
         #[arg(long, short)]
         yes: bool,
-        /// Remove K3s and KubeSolo local-path volumes. When a distribution is present,
-        /// also remove /var/lib/zeabur/storage and /var/lib/longhorn.
+        /// Remove K3s local-path volumes. When a distribution is present, also remove
+        /// /var/lib/zeabur/storage and /var/lib/longhorn.
         #[arg(long)]
         delete_volumes: bool,
     },
@@ -255,9 +253,6 @@ enum InstallError {
     /// `node join` would replace the configuration of an installed node.
     #[error("{} holds an install configuration; this host is not a new node", .0.display())]
     NotNewNode(PathBuf),
-    /// `node add` on a `KubeSolo` host.
-    #[error("KubeSolo runs one node; a node joins K3s or RKE2 only")]
-    KubeSoloTakesNoNodes,
     /// `node add` on a host without an admin kubeconfig of K3s or RKE2.
     #[error("no K3s or RKE2 admin kubeconfig here: run node add on a server of the cluster")]
     NotAServer,
@@ -325,9 +320,6 @@ enum InstallError {
     /// The person did not confirm the uninstall.
     #[error("nothing was removed")]
     NotConfirmed,
-    /// Processes stay in a cgroup after `SIGKILL`.
-    #[error("{}: processes still run after SIGKILL; nothing was removed", .0.display())]
-    ProcessesRemain(PathBuf),
     /// The volumes and their stash both exist.
     #[error(
         "{} and {} both exist; an earlier uninstall stopped with the volumes moved there. Keep \
@@ -709,21 +701,6 @@ mod tests {
             "", "0m", "59s", "25h", "1441m", "1d", "h", "-1h", "10", "1x",
         ] {
             assert!(parse_ttl(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn help_limits_cis_hardening_to_k3s_and_rke2() {
-        let help = Cli::try_parse_from(["zeatend", "--help"])
-            .unwrap_err()
-            .to_string();
-        assert!(help.contains(i18n::messages().about), "{help}");
-        for (lang, scope) in [
-            (i18n::Lang::En, "K3s and RKE2 only"),
-            (i18n::Lang::ZhTw, "只會依照 CIS 基準強化 K3s 和 RKE2"),
-            (i18n::Lang::ZhCn, "只对 K3s 和 RKE2 做 CIS 加固"),
-        ] {
-            assert!(lang.messages().about.contains(scope));
         }
     }
 

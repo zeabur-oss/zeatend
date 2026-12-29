@@ -25,7 +25,7 @@ network:
 - 在服务器上，向集群公布这个接口的地址（`advertise-address`），Pod 通过 `kubernetes` Service 访问 API 服务器时走私有网络。公布的地址和 Service 网段属于同一个 family：如果 `config.yaml.d/90-local.yaml` 的 `service-cidr` 第一段是 IPv6，或这个接口没有 IPv4 地址，就公布 IPv6 地址；其他情况公布 IPv4 地址。
 - `zeatend node add` 输出的加入地址改用这个接口的地址；节点使用代理时，访问这些地址不经过代理。
 
-`plan` 在 “Node addresses” 和 “External” 两行列出这些地址。如果主机没有这个名称的接口、接口没有节点可以注册的地址，或者接口是 [Tailscale 的接口](#tailscale)，主机检查会让 `apply` 停止。KubeSolo 只有一个节点，不接受这项配置。
+`plan` 在 “Node addresses” 和 “External” 两行列出这些地址。如果主机没有这个名称的接口、接口没有节点可以注册的地址，或者接口是 [Tailscale 的接口](#tailscale)，主机检查会让 `apply` 停止。
 
 在私有网络上放行[节点之间的端口](add-nodes.mdx)。公网接口只需开放客户端使用的端口，例如 80、443 和 6443。
 

@@ -9,7 +9,7 @@ use zeatend_plan::config::Config;
 use zeatend_plan::finding::Status;
 use zeatend_plan::{node_name, plan};
 
-use super::host::{DISTRIBUTIONS, Host};
+use super::host::Host;
 use crate::i18n::{Lang, NoCjk, Screen};
 use crate::unit;
 
@@ -118,7 +118,7 @@ impl Review {
     /// The review of `plan`, made from `config`.
     pub(crate) fn new(config: &Config, plan: plan::Plan) -> Self {
         Self {
-            release: format!("{} {}", config.distribution.title(), plan.release.version()),
+            release: format!("{} {}", config.distribution.title(), plan.release.version),
             plan,
         }
     }
@@ -466,20 +466,20 @@ impl App {
         let Some(choices) = &mut self.choices else {
             return;
         };
-        let at = DISTRIBUTIONS
+        let at = Distribution::ALL
             .iter()
             .position(|d| *d == choices.distribution)
-            .unwrap_or(1);
+            .unwrap_or(0);
         let at = match code {
             KeyCode::Up => at.saturating_sub(1),
-            KeyCode::Down => (at + 1).min(DISTRIBUTIONS.len() - 1),
+            KeyCode::Down => (at + 1).min(Distribution::ALL.len() - 1),
             KeyCode::Enter if !choices.blocked() => {
                 self.screen = Screen::Access;
                 at
             }
             _ => at,
         };
-        if let Some(distribution) = DISTRIBUTIONS.get(at) {
+        if let Some(distribution) = Distribution::ALL.get(at) {
             choices.distribution = *distribution;
         }
     }

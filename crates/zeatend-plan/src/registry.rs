@@ -5,12 +5,10 @@
 //! registry itself (<https://github.com/containerd/containerd/blob/main/docs/hosts.md>), so
 //! zeatend writes the settings and adds no fallback of its own. K3s and RKE2 read
 //! `registries.yaml` (<https://docs.k3s.io/installation/private-registry>) and write containerd's
-//! `hosts.toml` files from it. `KubeSolo` points containerd at
-//! `/var/lib/kubesolo/containerd/registry`, so zeatend writes the `hosts.toml` files there itself.
+//! `hosts.toml` files from it.
 
 use std::collections::BTreeMap;
 
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 use crate::PlanError;
@@ -21,14 +19,11 @@ use crate::uninstall::{Remove, parent};
 /// The registry key that stands for every registry without mirrors of its own.
 pub const ANY: &str = "*";
 
-/// `KubeSolo`'s containerd `config_path`: a directory for each registry, holding its `hosts.toml`.
-pub const KUBESOLO_REGISTRY_DIR: &str = "/var/lib/kubesolo/containerd/registry";
-
 /// The first line of every file zeatend writes for these settings. A file without it is
 /// someone else's, and zeatend does not remove it.
 pub const HEADER: &str = "# Written by zeatend; `zeatend apply` writes it again.\n";
 
-/// The pod and service networks of K3s, RKE2 and `KubeSolo`, and the names inside the cluster:
+/// The pod and service networks of K3s and RKE2, and the names inside the cluster:
 /// the node's runtime reaches them directly.
 const CLUSTER_NO_PROXY: [&str; 7] = [
     "127.0.0.0/8",
@@ -221,7 +216,7 @@ pub fn check(
     proxy.map_or(Ok(()), Proxy::check)
 }
 
-/// Whether `c` may stand in a URL, path or `NO_PROXY` entry that zeatend writes into TOML, YAML
+/// Whether `c` may stand in a URL, path or `NO_PROXY` entry that zeatend writes into YAML
 /// or an environment file without quoting it further.
 const fn plain(c: char) -> bool {
     c.is_ascii_graphic() && !matches!(c, '"' | '\'' | '\\' | ',' | '#' | '$' | '`')
@@ -330,11 +325,7 @@ impl Settings<'_> {
         role: Role,
         direct: &[String],
     ) -> Result<Vec<HostFile>, PlanError> {
-        let mut files = if distribution == Distribution::KubeSolo {
-            self.hosts_toml()?
-        } else {
-            self.registries_yaml(distribution)?.into_iter().collect()
-        };
+        let mut files: Vec<HostFile> = self.registries_yaml(distribution)?.into_iter().collect();
         if let Some(proxy) = self.proxy {
             files.extend(proxy_files(distribution, role, proxy, direct));
         }
@@ -353,7 +344,7 @@ impl Settings<'_> {
         Ok(Some((username, password.0.as_str())))
     }
 
-    /// K3s's and RKE2's `registries.yaml`; none when nothing is set.
+    /// The `registries.yaml`; none when nothing is set.
     fn registries_yaml(&self, distribution: Distribution) -> Result<Option<HostFile>, PlanError> {
         if self.mirrors.is_empty() && self.hosts.is_empty() {
             return Ok(None);
@@ -384,109 +375,6 @@ impl Settings<'_> {
         };
         HostFile::yaml(registries_path(distribution), HEADER, &file).map(Some)
     }
-
-    /// `KubeSolo`'s `hosts.toml` files: one for each registry with mirrors or settings of its
-    /// own, and `_default` for [`ANY`].
-    fn hosts_toml(&self) -> Result<Vec<HostFile>, PlanError> {
-        self.mirrors
-            .keys()
-            .chain(self.hosts.keys().filter(|h| !self.mirrors.contains_key(*h)))
-            .map(|registry| {
-                let (dir, server) = if registry == ANY {
-                    ("_default", None)
-                } else if registry == "docker.io" {
-                    ("docker.io", Some("https://registry-1.docker.io".to_owned()))
-                } else {
-                    (registry.as_str(), Some(format!("https://{registry}")))
-                };
-                let mut lines = Vec::new();
-                if let Some(server) = server {
-                    lines.push(format!("server = {}", quoted(&server)));
-                    self.host_settings(&mut lines, registry, "")?;
-                }
-                // containerd reads `_default` only for a registry without a directory of its
-                // own, so a registry that has one for its settings lists the `*` mirrors itself,
-                // unless it is a mirror: its images do not come through another mirror.
-                let endpoints = self.mirrors.get(registry).or_else(|| {
-                    self.mirrors
-                        .get(ANY)
-                        .filter(|_| registry != ANY && !self.is_mirror(registry))
-                });
-                for endpoint in endpoints.into_iter().flatten() {
-                    let url = Url::parse(endpoint).ok_or_else(|| {
-                        PlanError::Config(format!("registryMirrors: `{endpoint}`"))
-                    })?;
-                    let key = if url.overrides_path() {
-                        endpoint.trim_end_matches('/').to_owned()
-                    } else {
-                        format!(
-                            "{}://{}",
-                            if url.https { "https" } else { "http" },
-                            url.host
-                        )
-                    };
-                    let table = format!("host.{}", quoted(&key));
-                    lines.push(String::new());
-                    lines.push(format!("[{table}]"));
-                    lines.push("  capabilities = [\"pull\", \"resolve\"]".to_owned());
-                    if url.overrides_path() {
-                        lines.push("  override_path = true".to_owned());
-                    }
-                    self.host_settings(&mut lines, url.host, &table)?;
-                }
-                Ok(HostFile {
-                    path: format!("{KUBESOLO_REGISTRY_DIR}/{dir}/hosts.toml"),
-                    mode: 0o600,
-                    content: format!("{HEADER}{}\n", lines.join("\n")),
-                })
-            })
-            .collect()
-    }
-
-    /// Whether `host` serves one of the mirrors.
-    fn is_mirror(&self, host: &str) -> bool {
-        self.mirrors
-            .values()
-            .flatten()
-            .filter_map(|endpoint| Url::parse(endpoint))
-            .any(|url| url.host == host)
-    }
-
-    /// The CA and the `Authorization` header of `host`, in the table `table` (`""`: the top
-    /// level, the registry itself). containerd's `hosts.toml` has no credential fields; a header
-    /// goes only to the host whose table holds it.
-    fn host_settings(
-        &self,
-        lines: &mut Vec<String>,
-        host: &str,
-        table: &str,
-    ) -> Result<(), PlanError> {
-        let indent = if table.is_empty() { "" } else { "  " };
-        if let Some(ca) = self.hosts.get(host).and_then(|h| h.ca_file.as_deref()) {
-            lines.push(format!("{indent}ca = {}", quoted(ca)));
-        }
-        if let Some((username, password)) = self.password(host)? {
-            let basic =
-                base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
-            let header = if table.is_empty() {
-                "header".to_owned()
-            } else {
-                format!("{table}.header")
-            };
-            lines.push(format!("{indent}[{header}]"));
-            lines.push(format!(
-                "{indent}  Authorization = {}",
-                quoted(&format!("Basic {basic}"))
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// A TOML basic string. Everything zeatend quotes is checked to be [`plain`] or is Base64,
-/// except a password, which only reaches TOML Base64-encoded.
-fn quoted(value: &str) -> String {
-    format!("\"{value}\"")
 }
 
 /// Where K3s or RKE2 reads its registry settings.
@@ -534,21 +422,15 @@ fn proxy_files(
     ]
 }
 
-/// The files of these settings that a node of `distribution` running `role` may have, besides
-/// the `hosts.toml` files under [`KUBESOLO_REGISTRY_DIR`]. zeatend removes one it wrote and no
-/// longer writes.
+/// The files of these settings that a node of `distribution` running `role` may have. zeatend
+/// removes one it wrote and no longer writes.
 #[must_use]
 pub fn optional_files(distribution: Distribution, role: Role) -> Vec<String> {
     let (environment, drop_in) = proxy_paths(distribution, role);
-    let mut paths = vec![environment, drop_in];
-    if distribution != Distribution::KubeSolo {
-        paths.push(registries_path(distribution));
-    }
-    paths
+    vec![environment, drop_in, registries_path(distribution)]
 }
 
 /// What `uninstall` removes of these settings on a node of `distribution` running `role`.
-/// `KubeSolo`'s `hosts.toml` files are in its data directory, which goes as a whole.
 #[must_use]
 pub fn footprint(distribution: Distribution, role: Role) -> Vec<Remove> {
     let (_, drop_in) = proxy_paths(distribution, role);
@@ -580,35 +462,6 @@ pub fn review_yaml(text: &str) -> Option<String> {
         }
     }
     serde_json::to_string(&file).ok()
-}
-
-/// Keep the user name from each Basic header that `host_settings` wrote.
-#[must_use]
-pub fn review_toml(text: &str) -> Option<String> {
-    let mut result = String::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') || trimmed.is_empty() || trimmed.starts_with('#') {
-            result.push_str(line);
-        } else {
-            let (key, value) = trimmed.split_once('=')?;
-            match key.trim() {
-                "server" | "ca" | "capabilities" | "override_path" => result.push_str(line),
-                "Authorization" => {
-                    let encoded = value.trim().strip_prefix("\"Basic ")?.strip_suffix('"')?;
-                    let bytes = base64::engine::general_purpose::STANDARD
-                        .decode(encoded)
-                        .ok()?;
-                    let (user, _) = std::str::from_utf8(&bytes).ok()?.split_once(':')?;
-                    result.push_str("Authorization = ");
-                    result.push_str(user);
-                }
-                _ => return None,
-            }
-        }
-        result.push('\n');
-    }
-    Some(result)
 }
 
 /// K3s's and RKE2's `registries.yaml`.
@@ -769,14 +622,8 @@ registryHosts:
     #[test]
     fn review_keeps_the_mirror_but_omits_its_password() {
         let mut given = Given::parse(HARBOR);
-        let review = |given: &Given| {
-            let files = given.files(Distribution::KubeSolo);
-            let mirror = files
-                .iter()
-                .find(|file| file.path.ends_with("docker.io/hosts.toml"))
-                .unwrap();
-            review_toml(&mirror.content).unwrap()
-        };
+        let review =
+            |given: &Given| review_yaml(&given.files(Distribution::K3s)[0].content).unwrap();
         let original = review(&given);
         assert!(original.contains("harbor.example.com/v2/docker-hub"));
         assert!(original.contains("robot$pull"));
@@ -784,117 +631,7 @@ registryHosts:
             .passwords
             .insert("harbor.example.com".to_owned(), Password("new".to_owned()));
         assert_eq!(review(&given), original);
-        assert_eq!(review_toml("Authorization = \"Basic incomplete\""), None);
-    }
-
-    #[test]
-    fn kubesolo_gets_a_hosts_toml_with_credentials_a_ca_an_override_path_and_a_default() {
-        let given = Given::parse(&HARBOR.replace("robot$pull", "robot-pull"));
-        let files = given.files(Distribution::KubeSolo);
-        let basic =
-            base64::engine::general_purpose::STANDARD.encode("robot-pull:pw-harbor.example.com");
-        let default = &files[0];
-        assert_eq!(
-            default.path,
-            "/var/lib/kubesolo/containerd/registry/_default/hosts.toml"
-        );
-        assert_eq!(default.mode, 0o600);
-        assert_eq!(
-            default.content,
-            format!(
-                "{HEADER}
-[host.\"https://harbor.example.com/v2/proxy-cache\"]
-  capabilities = [\"pull\", \"resolve\"]
-  override_path = true
-  ca = \"/etc/zeatend/harbor-ca.pem\"
-  [host.\"https://harbor.example.com/v2/proxy-cache\".header]
-    Authorization = \"Basic {basic}\"
-"
-            )
-        );
-        let docker = &files[1];
-        assert_eq!(
-            docker.path,
-            "/var/lib/kubesolo/containerd/registry/docker.io/hosts.toml"
-        );
-        assert_eq!(
-            docker.content,
-            format!(
-                "{HEADER}server = \"https://registry-1.docker.io\"
-
-[host.\"https://harbor.example.com/v2/docker-hub\"]
-  capabilities = [\"pull\", \"resolve\"]
-  override_path = true
-  ca = \"/etc/zeatend/harbor-ca.pem\"
-  [host.\"https://harbor.example.com/v2/docker-hub\".header]
-    Authorization = \"Basic {basic}\"
-
-[host.\"https://mirror.gcr.io\"]
-  capabilities = [\"pull\", \"resolve\"]
-"
-            )
-        );
-        // The mirror host's own settings make a directory of their own, for pulls from it.
-        assert_eq!(
-            files[2].path,
-            "/var/lib/kubesolo/containerd/registry/harbor.example.com/hosts.toml"
-        );
-        assert!(
-            files[2].content.starts_with(&format!(
-                "{HEADER}server = \"https://harbor.example.com\"\nca = "
-            )),
-            "{}",
-            files[2].content
-        );
-        assert!(files[2].content.contains("[header]\n  Authorization = "));
-        assert_eq!(files.len(), 3);
-    }
-
-    #[test]
-    fn a_registry_with_settings_of_its_own_still_pulls_through_the_wildcard_mirror() {
-        let given = Given::parse(
-            "registryMirrors:
-  '*': [https://mirror.example.com]
-registryHosts:
-  ghcr.io: {caFile: /etc/zeatend/ghcr-ca.pem}
-  mirror.example.com: {caFile: /etc/zeatend/mirror-ca.pem}
-",
-        );
-        let files = given.files(Distribution::KubeSolo);
-        let file = |dir: &str| {
-            let path = format!("/var/lib/kubesolo/containerd/registry/{dir}/hosts.toml");
-            files
-                .iter()
-                .find(|f| f.path == path)
-                .map(|f| f.content.as_str())
-        };
-        assert_eq!(
-            file("ghcr.io"),
-            Some(
-                format!(
-                    "{HEADER}server = \"https://ghcr.io\"
-ca = \"/etc/zeatend/ghcr-ca.pem\"
-
-[host.\"https://mirror.example.com\"]
-  capabilities = [\"pull\", \"resolve\"]
-  ca = \"/etc/zeatend/mirror-ca.pem\"
-"
-                )
-                .as_str()
-            )
-        );
-        // The mirror's own images come from the mirror itself.
-        assert_eq!(
-            file("mirror.example.com"),
-            Some(
-                format!(
-                    "{HEADER}server = \"https://mirror.example.com\"
-ca = \"/etc/zeatend/mirror-ca.pem\"
-"
-                )
-                .as_str()
-            )
-        );
+        assert_eq!(review_yaml("configs: {a: {auth: incomplete}}"), None);
     }
 
     #[test]
@@ -939,8 +676,8 @@ ca = \"/etc/zeatend/mirror-ca.pem\"
         assert!(err.contains("use https://"), "{err}");
         // A mirror over http:// without credentials is a local mirror; it is allowed.
         let local = Given::parse("registryMirrors: {docker.io: ['http://10.0.0.9:5000']}\n");
-        let toml = &local.files(Distribution::KubeSolo)[0].content;
-        assert!(toml.contains("[host.\"http://10.0.0.9:5000\"]"), "{toml}");
+        let yaml = &local.files(Distribution::K3s)[0].content;
+        assert!(yaml.contains("http://10.0.0.9:5000"), "{yaml}");
         for bad in [
             "registryMirrors: {docker.io: ['https://user:pw@mirror.example.com']}\n",
             "registryMirrors: {docker.io: ['mirror.example.com']}\n",
@@ -988,14 +725,6 @@ ca = \"/etc/zeatend/mirror-ca.pem\"
         assert_eq!(
             worker[1].path,
             "/etc/systemd/system/k3s-agent.service.d/zeatend-proxy.conf"
-        );
-        let solo = given.files(Distribution::KubeSolo);
-        assert_eq!(
-            solo.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
-            [
-                "/etc/kubesolo/zeatend-proxy.env",
-                "/etc/systemd/system/kubesolo.service.d/zeatend-proxy.conf"
-            ]
         );
     }
 

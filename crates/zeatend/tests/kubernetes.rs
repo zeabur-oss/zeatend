@@ -251,9 +251,8 @@ mod tests {
         );
     }
 
-    /// The test issuer: an HTTPS server on the host, which kube-apiserver reaches on every
-    /// distribution, as K3s and `KubeSolo` run it in their own process and RKE2 in a pod on the
-    /// host network.
+    /// The test issuer: an HTTPS server on the host, which kube-apiserver reaches, as K3s runs
+    /// it in its own process and RKE2 in a pod on the host network.
     const ISSUER: &str = "https://127.0.0.1:8943";
 
     /// Serves the issuer's discovery document and `jwks` over HTTPS with the certificate and the
@@ -510,12 +509,10 @@ mod tests {
             "a token for another audience is refused"
         );
 
-        if env("ZEATEND_TEST_DISTRIBUTION") != "kubesolo" {
-            let status = anonymous_status();
-            assert!(
-                status.starts_with("HTTP/1.1 401"),
-                "an anonymous request is refused: {status}"
-            );
-        }
+        let status = anonymous_status();
+        assert!(
+            status.starts_with("HTTP/1.1 401"),
+            "an anonymous request is refused: {status}"
+        );
     }
 }

@@ -18,14 +18,14 @@ description: 不用安装界面，改用 zeatend plan 和 zeatend apply 安装�
 
 Zeatend 读取 `/etc/zeatend/config.yaml`。文件不存在时，会按默认配置安装 K3s，因此使用 K3s 可以跳过这一步。
 
-使用 RKE2 或 KubeSolo 时，写入配置文件：
+使用 RKE2 时，写入配置文件：
 
 ```sh
 sudo mkdir -p /etc/zeatend
 echo 'distribution: rke2' | sudo tee /etc/zeatend/config.yaml
 ```
 
-使用 KubeSolo 时，将 `rke2` 换成 `kubesolo`。要同时用 DNS 名称访问 API 服务器，将名称添加到 `host.tlsSan`。[配置文件](../reference/configuration.mdx)列出了所有设置。
+要同时用 DNS 名称访问 API 服务器，将名称添加到 `host.tlsSan`。[配置文件](../reference/configuration.mdx)列出了所有设置。
 </Step>
 <Step>
 ### 检查安装计划

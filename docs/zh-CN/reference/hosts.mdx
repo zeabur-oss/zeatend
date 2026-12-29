@@ -7,13 +7,12 @@ description: Zeatend 支持安装的服务器、固定的版本、所需端口�
 
 | 要求 | 详情 |
 | --- | --- |
-| 系统 | 使用 systemd 启动的 Linux。K3s、RKE2 和 KubeSolo 都以 systemd 服务运行，因此主机没有 systemd 时，`apply` 不会安装。 |
+| 系统 | 使用 systemd 启动的 Linux。K3s 和 RKE2 都以 systemd 服务运行，因此主机没有 systemd 时，`apply` 不会安装。 |
 | CPU | x86-64（`amd64`）或 ARM64（`arm64`）。 |
 | 访问权限 | 通过 `sudo` 获取 root 权限。 |
-| 内存 | K3s 至少需要 1900 MiB，2 GiB 服务器可以满足；KubeSolo 至少需要 1400 MiB。RKE2 需要更多内存。内存不足时，主机检查会发出警告。 |
+| 内存 | K3s 至少需要 1900 MiB，2 GiB 服务器可以满足。RKE2 需要更多内存。内存不足时，主机检查会发出警告。 |
 | 磁盘 | 存放集群数据的文件系统至少需要 10 GiB 可用空间；30 GiB 以上才放得下镜像、日志和卷。 |
-| 网络 | 服务器能连接 GitHub；KubeSolo 还需要连接 `dl.k8s.io`。 |
-| Docker | KubeSolo 主机不能安装 Docker。 |
+| 网络 | 服务器能连接 GitHub。 |
 
 变更合并前，CI 会在 Ubuntu 26.04 runner 上安装每个发行版，并运行集群测试。
 
@@ -35,9 +34,8 @@ RKE2 节点的地址如果全是 IPv6，`/etc/hosts` 必须把 `localhost` 指�
 | --- | --- | --- |
 | K3s | `v1.37.4+k3s1` | 1.37 |
 | RKE2 | `v1.37.4+rke2r1` | 1.37 |
-| KubeSolo | `v1.3.2` | 1.36，因为 KubeSolo 尚未发布 1.37 版本 |
 
-Zeatend 只对 K3s 和 RKE2 做 CIS 加固。
+Zeatend 对两者都做 CIS 加固。
 
 ## 端口
 
@@ -47,29 +45,28 @@ Zeatend 只对 K3s 和 RKE2 做 CIS 加固。
 | --- | --- | --- |
 | K3s | TCP 80, 443, 6443, 10250 | TCP 80, 443, 10250 |
 | RKE2 | TCP 80, 443, 6443, 9345, 10250 | TCP 80, 443, 10250 |
-| KubeSolo | TCP 80, 443, 6443, 10250, 10443 | 无：不支持工作节点 |
 
-在 K3s 和 RKE2 上，ServiceLB 会在每个节点上为 LoadBalancer Service 占用端口 80 和 443。节点之间所需的端口见[添加节点](../operations/add-nodes.mdx#开始前)。
+ServiceLB 会在每个节点上为 LoadBalancer Service 占用端口 80 和 443。节点之间所需的端口见[添加节点](../operations/add-nodes.mdx#开始前)。
 
 ## Zeatend 写入的文件
 
 `zeatend plan` 会列出将在当前服务器上写入的文件。`zeatend uninstall` 会移除这些文件，并保留 `/etc/zeatend/config.yaml`。
 
-| 文件 | K3s | RKE2 | KubeSolo |
-| --- | --- | --- | --- |
-| Zeatend 配置 | `/etc/zeatend/config.yaml` | `/etc/zeatend/config.yaml` | `/etc/zeatend/config.yaml` |
-| 发行版配置 | `/etc/rancher/k3s/config.yaml` 和 `config.yaml.d/` | `/etc/rancher/rke2/config.yaml` 和 `config.yaml.d/` | `/etc/kubesolo/config.yaml` |
-| CIS 基准所需的内核参数 | `/etc/sysctl.d/60-k3s-cis.conf` | `/etc/sysctl.d/60-rke2-cis.conf` | 无 |
-| inotify 使用上限 | `/etc/sysctl.d/60-zeatend-inotify.conf` | `/etc/sysctl.d/60-zeatend-inotify.conf` | `/etc/sysctl.d/60-zeatend-inotify.conf` |
-| 审计策略（服务器节点） | `/etc/rancher/k3s/audit-policy.yaml` | `/etc/rancher/rke2/audit-policy.yaml` | 无 |
-| 身份验证配置，设置了 `apiServer.authenticationConfig` 时写入 | `/etc/rancher/k3s/authentication/` | `/etc/rancher/rke2/authentication/` | `/etc/kubesolo/authentication/` |
-| 加入令牌（加入集群的节点，权限为 0600） | `/etc/rancher/k3s/zeatend-join-token` | `/etc/rancher/rke2/zeatend-join-token` | 无 |
-| 下载内容和安装记录 | `/var/lib/rancher/zeatend/` | `/var/lib/rancher/zeatend/` | `/var/lib/zeatend/` |
-| 供复制到电脑的管理员 kubeconfig | `/etc/rancher/k3s/k3s.yaml`，由 K3s 写入 | `/etc/rancher/rke2/rke2.yaml`，由 RKE2 写入 | `/etc/zeatend/kubeconfig.yaml` |
+| 文件 | K3s | RKE2 |
+| --- | --- | --- |
+| Zeatend 配置 | `/etc/zeatend/config.yaml` | `/etc/zeatend/config.yaml` |
+| 发行版配置 | `/etc/rancher/k3s/config.yaml` 和 `config.yaml.d/` | `/etc/rancher/rke2/config.yaml` 和 `config.yaml.d/` |
+| CIS 基准所需的内核参数 | `/etc/sysctl.d/60-k3s-cis.conf` | `/etc/sysctl.d/60-rke2-cis.conf` |
+| inotify 使用上限 | `/etc/sysctl.d/60-zeatend-inotify.conf` | `/etc/sysctl.d/60-zeatend-inotify.conf` |
+| 审计策略（服务器节点） | `/etc/rancher/k3s/audit-policy.yaml` | `/etc/rancher/rke2/audit-policy.yaml` |
+| 身份验证配置，设置了 `apiServer.authenticationConfig` 时写入 | `/etc/rancher/k3s/authentication/` | `/etc/rancher/rke2/authentication/` |
+| 加入令牌（加入集群的节点，权限为 0600） | `/etc/rancher/k3s/zeatend-join-token` | `/etc/rancher/rke2/zeatend-join-token` |
+| 下载内容和安装记录 | `/var/lib/rancher/zeatend/` | `/var/lib/rancher/zeatend/` |
+| 供复制到电脑的管理员 kubeconfig | `/etc/rancher/k3s/k3s.yaml`，由 K3s 写入 | `/etc/rancher/rke2/rke2.yaml`，由 RKE2 写入 |
 
-K3s 服务器节点还会写入 `/etc/rancher/k3s/admission.yaml`，在 `/var/lib/rancher/k3s/server/manifests/` 中写入资源清单 `zeabur-cis.yaml` 和 `zeatend-servicelb-policy.yaml`，并写入内存设置 `/etc/systemd/system/k3s.service.d/zeatend-memory.conf`。RKE2 服务器节点会在 `/var/lib/rancher/rke2/server/manifests/` 中写入 `zeatend-servicelb-policy.yaml`。KubeSolo 会写入服务文件 `/etc/systemd/system/kubesolo.service`。
+K3s 服务器节点还会写入 `/etc/rancher/k3s/admission.yaml`，在 `/var/lib/rancher/k3s/server/manifests/` 中写入资源清单 `zeabur-cis.yaml` 和 `zeatend-servicelb-policy.yaml`，并写入内存设置 `/etc/systemd/system/k3s.service.d/zeatend-memory.conf`。RKE2 服务器节点会在 `/var/lib/rancher/rke2/server/manifests/` 中写入 `zeatend-servicelb-policy.yaml`。
 
-K3s 和 RKE2 服务器节点会拒绝在 Service 上新增 `externalIPs`，由 Kubernetes 内置的准入插件 `DenyServiceExternalIPs` 检查。如需对外开放 Service，请使用 Ingress 或 LoadBalancer 类型的 Service。原有的 `externalIPs` 可以继续使用。KubeSolo 没有这项设置。
+K3s 和 RKE2 服务器节点会拒绝在 Service 上新增 `externalIPs`，由 Kubernetes 内置的准入插件 `DenyServiceExternalIPs` 检查。如需对外开放 Service，请使用 Ingress 或 LoadBalancer 类型的 Service。原有的 `externalIPs` 可以继续使用。
 
 如果系统使用 AppArmor 限制未受配置文件约束的程序，例如 Ubuntu 26.04，每个节点还会写入 containerd 的 AppArmor 配置文件 `/etc/apparmor.d/cri-containerd.apparmor.d`。
 
@@ -81,6 +78,5 @@ K3s 和 RKE2 服务器节点会拒绝在 Service 上新增 `externalIPs`，由 K
 | --- | --- | --- |
 | K3s | `/var/lib/rancher/k3s` | `/var/lib/rancher/k3s/storage` |
 | RKE2 | `/var/lib/rancher/rke2` | 无：RKE2 没有 local-path 存储类 |
-| KubeSolo | `/var/lib/kubesolo` | `/var/lib/kubesolo/local-path-storage` |
 
 Zeabur 开源版的本地存储将卷保存在 `/var/lib/zeabur/storage`，Longhorn 将卷保存在 `/var/lib/longhorn`。

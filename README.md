@@ -8,7 +8,7 @@ English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md)
 # Zeatend
 
 A Kubernetes cluster manager in the spirit of [k3sup](https://github.com/alexellis/k3sup). It
-sets up and manages K3s, RKE2 and KubeSolo clusters on hosts over SSH, with a terminal UI.
+sets up and manages K3s and RKE2 clusters on hosts over SSH, with a terminal UI.
 
 Zeatend is made by the Zeabur project and is in early development.
 
@@ -26,15 +26,15 @@ The skill points the agent to the docs. If you use Zeabur OSS, add `zeabur-oss/z
 
 ### What you need
 
-- A Linux host that boots with systemd, on x86-64 (amd64) or ARM64 (arm64). K3s, RKE2 and KubeSolo
-  run as systemd services, so `zeatend apply` does not start an install on a host without systemd.
+- A Linux host that boots with systemd, on x86-64 (amd64) or ARM64 (arm64). K3s and RKE2 run as
+  systemd services, so `zeatend apply` does not start an install on a host without systemd.
 - Root through `sudo`.
-- Memory: at least 1900 MiB for K3s, which a 2 GiB host has, and 1400 MiB for KubeSolo. RKE2 needs
-  more. The host checks warn when the memory is too low.
+- Memory: at least 1900 MiB for K3s, which a 2 GiB host has. RKE2 needs more. The host
+  checks warn when the memory is too low.
 - Disk: at least 10 GiB free on the file system that holds the cluster's data, and 30 GiB or more
   to be comfortable.
-- Network: the host reaches GitHub to download K3s, RKE2 or KubeSolo.
-- The ports Kubernetes needs are free. A KubeSolo host must not have Docker.
+- Network: the host reaches GitHub to download K3s or RKE2.
+- The ports Kubernetes needs are free.
 
 The host checks also look at whether the clock is synchronised, whether swap is off, and whether an
 earlier Kubernetes install left files on the host.
@@ -66,8 +66,8 @@ Use the install screens or the commands:
 - Run `sudo zeatend`. The screens ask for the distribution, the address and the node name, show
   the install plan, and start the install when you confirm it.
 - Run `sudo zeatend plan` to see what it installs and the host checks, then `sudo zeatend apply`
-  to install. Without `/etc/zeatend/config.yaml`, zeatend installs K3s with the defaults; for RKE2
-  or KubeSolo, write the configuration file first, as "Usage" below shows.
+  to install. Without `/etc/zeatend/config.yaml`, zeatend installs K3s with the defaults; for RKE2,
+  write the configuration file first, as "Usage" below shows.
 
 ```sh
 sudo zeatend plan
@@ -105,7 +105,7 @@ names the command to run.
 Today `zeatend` runs on the Linux host it installs, as root. `sudo zeatend` with no command opens
 the install screens in English, 繁體中文 or 简体中文:
 
-<img alt="The Server screen: the host's facts, the choice of K3s, RKE2 or KubeSolo, and the host checks." src="docs/screens/80x24/en-server.svg" width="744">
+<img alt="The Server screen: the host's facts, the choice of K3s or RKE2, and the host checks." src="docs/screens/80x24/en-server.svg" width="744">
 
 They show the host and its checks, ask for the distribution, the address and DNS name of the API
 server and the node name, and show the plan. The choices go into `/etc/zeatend/config.yaml`, and
@@ -115,25 +115,19 @@ changes it. A terminal that cannot show Chinese, such as the Linux console, gets
 ASCII borders.
 
 Without the screens, `zeatend` reads one configuration file,
-`/etc/zeatend/config.yaml` by default, and installs K3s, RKE2 or KubeSolo.
-Zeatend applies CIS hardening to K3s and RKE2 only.
+`/etc/zeatend/config.yaml` by default, and installs K3s or RKE2 with CIS hardening.
 
 ```yaml
-distribution: k3s # k3s (default), rke2 or kubesolo
+distribution: k3s # k3s (default) or rke2
 host:
   tlsSan: [k8s.example.com]
 ```
 
-K3s (`v1.37.4+k3s1`) and RKE2 (`v1.37.4+rke2r1`) install Kubernetes 1.37. KubeSolo `v1.3.2` installs
-Kubernetes 1.36.6, because KubeSolo has no 1.37 release yet.
+K3s (`v1.37.4+k3s1`) and RKE2 (`v1.37.4+rke2r1`) install Kubernetes 1.37.
 
 K3s and RKE2 deploy their packaged components as upstream ships them, Traefik among them. To run
 your own instead, turn them off with `disable`, such as `disable: [traefik, metrics-server]`.
-`local-storage` turns off K3s's local-path storage class. KubeSolo packages none of these.
-
-KubeSolo's built-in bridge network enforces no network policies ([KubeSolo's CNI guide](https://github.com/portainer/kubesolo/blob/v1.3.0/docs/configuration/cni.md)),
-so Zeabur OSS can't isolate its projects from each other on KubeSolo: a service in one project can
-reach the services of every other project. Install K3s or RKE2 when projects must stay apart.
+`local-storage` turns off K3s's local-path storage class.
 
 `storage: {longhorn: true}` prepares the host for Longhorn, which the Zeabur catalog installs on
 clusters of more than one node: `apply` installs the iSCSI initiator and the NFS client with apt
@@ -161,7 +155,7 @@ apiServer:
 ```
 
 On a server, zeatend writes it to a file and gives the file to the API server. Kubernetes checks
-the fields when the API server starts or reads the file again. On K3s and RKE2, a configuration
+the fields when the API server starts or reads the file again. A configuration
 without an `anonymous` section gets `anonymous: {enabled: false}`, so anonymous requests stay
 off. A changed configuration takes effect on the next `apply`.
 
@@ -172,7 +166,7 @@ off. A changed configuration takes effect on the next `apply`.
   Zeatend checks the files, release and install record against the plan.
   You can retry after a planned removal.
   Registry passwords come from the current password files.
-- `zeatend uninstall` removes K3s, RKE2 or KubeSolo and the files zeatend wrote. It shows what it
+- `zeatend uninstall` removes K3s or RKE2 and the files zeatend wrote. It shows what it
   removes and keeps, and asks first (`--yes` skips the question). Volumes stay unless you add
   `--delete-volumes`.
 

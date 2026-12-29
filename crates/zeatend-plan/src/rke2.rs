@@ -11,7 +11,7 @@
 //! overrides it cleanly.
 
 use crate::cluster::{
-    AUDIT_POLICY, Distribution, HostFile, Options, Rancher, RancherConfig, control_plane_requests,
+    AUDIT_POLICY, Distribution, HostFile, Options, RancherConfig, control_plane_requests,
 };
 use crate::config::Role;
 use crate::tuning::HostTuning;
@@ -30,7 +30,7 @@ const AUDIT_POLICY_FILE: &str = "/etc/rancher/rke2/audit-policy.yaml";
 /// The directory of the authentication file of a server, mounted into kube-apiserver's pod.
 pub const AUTHENTICATION_DIR: &str = "/etc/rancher/rke2/authentication";
 
-const RKE2: Rancher = Rancher::Rke2;
+const RKE2: Distribution = Distribution::Rke2;
 
 /// The files to write, in the order to write them.
 ///
@@ -38,7 +38,7 @@ const RKE2: Rancher = Rancher::Rke2;
 ///
 /// When a file cannot be serialised.
 pub fn host_files(options: &Options) -> Result<Vec<HostFile>, PlanError> {
-    let dir = RKE2.distribution().layout().config_dir;
+    let dir = RKE2.layout().config_dir;
     let mut files = vec![
         RKE2.sysctl(),
         HostFile {
@@ -51,7 +51,6 @@ pub fn host_files(options: &Options) -> Result<Vec<HostFile>, PlanError> {
     files.extend(authentication::file(
         AUTHENTICATION_DIR,
         &options.api_server,
-        true,
     )?);
     files.push(config(options).file(format!("{dir}/config.yaml"))?);
     Ok(files)
@@ -78,15 +77,12 @@ pub fn footprint(role: Role, joined: bool) -> Vec<Remove> {
 pub fn agent_files(tuning: &HostTuning) -> Result<Vec<HostFile>, PlanError> {
     let config = RancherConfig {
         profile: Some("cis"),
-        kubelet_arg: Rancher::kubelet_args(tuning, false),
+        kubelet_arg: Distribution::kubelet_args(tuning, false),
         ..RancherConfig::default()
     };
     Ok(vec![
         RKE2.sysctl(),
-        config.file(format!(
-            "{}/config.yaml",
-            RKE2.distribution().layout().config_dir
-        ))?,
+        config.file(format!("{}/config.yaml", RKE2.layout().config_dir))?,
     ])
 }
 
@@ -95,15 +91,12 @@ fn config(options: &Options) -> RancherConfig {
         profile: Some("cis"),
         write_kubeconfig_mode: Some("0600"),
         enable_servicelb: Some(true),
-        audit_policy_file: Some(format!(
-            "{}/audit-policy.yaml",
-            RKE2.distribution().layout().config_dir
-        )),
+        audit_policy_file: Some(format!("{}/audit-policy.yaml", RKE2.layout().config_dir)),
         // Replaces RKE2's own list, which is NodeRestriction.
         kube_apiserver_arg: vec![
             "enable-admission-plugins=NodeRestriction,DenyServiceExternalIPs".to_owned(),
         ],
-        kubelet_arg: Rancher::kubelet_args(&options.tuning, true),
+        kubelet_arg: Distribution::kubelet_args(&options.tuning, true),
         control_plane_resource_requests: control_plane_requests(),
         tls_san: options.tls_san.clone(),
         ..RancherConfig::default()

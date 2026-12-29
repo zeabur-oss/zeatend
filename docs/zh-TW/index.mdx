@@ -1,9 +1,9 @@
 ---
 title: 開始使用 Zeatend
-description: 用 Zeatend 在 Linux 伺服器上安裝 K3s、RKE2 或 KubeSolo，建立 Kubernetes 叢集、新增節點或移除叢集，再在叢集上安裝 Zeabur 開源版。
+description: 用 Zeatend 在 Linux 伺服器上安裝 K3s 或 RKE2，建立 Kubernetes 叢集、新增節點或移除叢集，再在叢集上安裝 Zeabur 開源版。
 ---
 
-Zeatend 在你自己的 Linux 伺服器上安裝 Kubernetes。在伺服器上執行 Zeatend，就能用一份設定檔安裝 K3s、RKE2 或 KubeSolo。Zeatend 只會依照 CIS 基準強化 K3s 和 RKE2 的安全性。你也能把更多伺服器加入叢集、升級與檢查叢集，或從伺服器上移除叢集。
+Zeatend 在你自己的 Linux 伺服器上安裝 Kubernetes。在伺服器上執行 Zeatend，就能用一份設定檔安裝 K3s 或 RKE2，並依照 CIS 基準強化安全性。你也能把更多伺服器加入叢集、升級與檢查叢集，或從伺服器上移除叢集。
 
 ## Zeatend 負責什麼
 
@@ -20,11 +20,10 @@ Kubernetes 開始執行後，Zeatend 的工作就完成了。Zeatend 不會安�
 
 ## Zeatend 能做什麼
 
-- 在使用 systemd 的 Linux 伺服器上，安裝三種發行版之一：
+- 在使用 systemd 的 Linux 伺服器上，安裝兩種發行版之一：
   - **K3s**：預設選項，一台伺服器加上你要新增的工作節點，工作節點數量不限；也可以用 etcd 跑三台伺服器，一台伺服器故障時，叢集仍能繼續執行。
   - **RKE2**：用三台以上規格較大的伺服器組成控制平面。
-  - **KubeSolo**：適合單台小型伺服器，不能加入其他節點，也不執行網路政策，所以上面的 Zeabur 開源版專案彼此不隔離。
-- 先檢查伺服器。如果缺少 root 權限、沒有 systemd、KubeSolo 主機上有 Docker、連接埠已占用或磁碟空間不足，就會停止安裝。
+- 先檢查伺服器。如果缺少 root 權限、沒有 systemd、連接埠已占用或磁碟空間不足，就會停止安裝。
 - 下載各發行版的檔案，並用 Zeatend 內建的雜湊摘要驗證。
 - 印出設定與加入權杖，讓另一台伺服器加入 K3s 或 RKE2 叢集。
 - 隨時用 `zeatend doctor` 檢查伺服器與叢集。

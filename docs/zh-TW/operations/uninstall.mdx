@@ -1,6 +1,6 @@
 ---
 title: 解除安裝
-description: 從伺服器移除 K3s、RKE2 或 KubeSolo 及 Zeatend 的檔案，選擇保留或刪除磁碟區，並從叢集移除節點。
+description: 從伺服器移除 K3s 或 RKE2 及 Zeatend 的檔案，選擇保留或刪除磁碟區，並從叢集移除節點。
 ---
 
 `zeatend uninstall` 會從執行指令的伺服器移除發行版與 Zeatend 寫入的檔案。開始之前，會顯示要移除與保留的項目，並詢問是否繼續。除非加上 `--delete-volumes`，否則會保留磁碟區。
@@ -56,7 +56,7 @@ These stay:
 
 如果伺服器上有 `local-path` 儲存類別的資料夾、`/var/lib/zeabur/storage` 和 `/var/lib/longhorn`，這些磁碟區都會保留。執行發行版本身的解除安裝之前，Zeatend 會先移開 `local-path` 資料夾，完成後再移回原處。要一併刪除，請加上 `--delete-volumes`，刪除後無法復原。
 
-如果找不到任何發行版，Zeatend 只會移除路徑名稱含有 k3s、rke2、kubesolo 或 zeatend 的項目，並列出保留的共用路徑。這時即使加上 `--delete-volumes`，共用磁碟區也會保留。只有在 `/etc/cni/net.d/10-bridge.conflist` 的內容能辨認出是 KubeSolo 的橋接網路時，才會移除這個檔案。
+如果找不到任何發行版，Zeatend 只會移除路徑名稱含有 k3s、rke2 或 zeatend 的項目，並列出保留的共用路徑。這時即使加上 `--delete-volumes`，共用磁碟區也會保留。
 
 移除節點時，Zeatend 會檢查 `10.42.0.0/16` 內的路由。只有網路外掛建立的路由，或是介面已經不存在的路由，才會刪除。其餘路由會保留並列出。
 
@@ -76,8 +76,6 @@ sudo rm /usr/local/bin/zeatend
 </Steps>
 
 ## 解除安裝中途停止時
-
-在 `/var/lib/kubesolo` 下，Zeatend 只會卸載 kubelet 的 Pod、containerd 狀態資料和網路命名空間用的掛載點。遇到其他掛載點時，Zeatend 會列出路徑並中止操作，KubeSolo 會繼續執行。
 
 停止節點前，Zeatend 會檢查磁碟區原本的資料夾，以及解除安裝時暫存資料的目錄。若有一處無法檢查，請先依照錯誤訊息排除檔案系統的問題，再執行一次 `uninstall`。
 

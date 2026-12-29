@@ -7,9 +7,9 @@
 use std::net::Ipv4Addr;
 use std::path::Path;
 
-use crate::cluster::{Distribution, Rancher};
+use crate::cluster::Distribution;
 use crate::config::Role;
-use crate::{k3s, kubesolo, rke2};
+use crate::{k3s, rke2};
 
 /// The volumes of the local storage of Zeabur OSS.
 pub const ZEABUR_STORAGE: &str = "/var/lib/zeabur/storage";
@@ -25,7 +25,7 @@ const POD_NETWORK: (Ipv4Addr, u8) = (Ipv4Addr::new(10, 42, 0, 0), 16);
 pub struct Node {
     /// Its distribution.
     pub distribution: Distribution,
-    /// `KubeSolo` is a server.
+    /// Its role.
     pub role: Role,
     /// It joined a cluster that another host runs.
     pub joined: bool,
@@ -45,40 +45,25 @@ impl Node {
     /// Its name in the output.
     #[must_use]
     pub fn title(self) -> String {
-        match (self.distribution, self.role) {
-            (Distribution::KubeSolo, _) => "KubeSolo".to_owned(),
-            (d, Role::Server) => format!("{} (server)", d.title()),
-            (d, Role::Worker) => format!("{} (worker)", d.title()),
-        }
+        format!("{} ({})", self.distribution.title(), self.role.as_str())
     }
 
-    /// The distribution's own uninstall, if it has one.
+    /// The distribution's own uninstall.
     #[must_use]
-    pub const fn script(self) -> Option<&'static str> {
+    pub const fn script(self) -> &'static str {
         self.distribution.layout().uninstall(self.role)
     }
 
     /// What the distribution's uninstall removes, in words.
     fn uninstall_text(self) -> String {
         let (layout, title) = (self.distribution.layout(), self.distribution.title());
-        self.script().map_or_else(
-            || {
-                format!(
-                    "zeatend stops {title} and its pods and removes its service, its binary, {}, \
-                     {} and {}: the cluster's data, certificates and images.",
-                    kubesolo::CONFIG_FILE,
-                    kubesolo::CNI_CONFIG,
-                    layout.data_dir,
-                )
-            },
-            |script| {
-                format!(
-                    "{script} stops {title} and its pods and removes its service, its binary, {} \
-                     and {}: the cluster's data, certificates and images on this host. zeatend \
-                     then removes leftover plugin routes in {POD_CIDR}.",
-                    layout.config_dir, layout.data_dir,
-                )
-            },
+        format!(
+            "{} stops {title} and its pods and removes its service, its binary, {} and {}: the \
+             cluster's data, certificates and images on this host. zeatend then removes leftover \
+             plugin routes in {POD_CIDR}.",
+            self.script(),
+            layout.config_dir,
+            layout.data_dir,
         )
     }
 
@@ -90,28 +75,17 @@ impl Node {
         match self.distribution {
             Distribution::K3s => k3s::footprint(self.role, self.joined),
             Distribution::Rke2 => rke2::footprint(self.role, self.joined),
-            Distribution::KubeSolo => kubesolo::footprint(),
         }
     }
 
     /// Where volumes may be on this node.
     #[must_use]
     pub fn volumes(self) -> Vec<Volume> {
-        // The uninstall removes the data directory around the local-path volumes.
-        let stash = match self.distribution {
-            Distribution::K3s => Some("/var/lib/rancher/.zeatend-kept-k3s-storage"),
-            Distribution::KubeSolo => Some("/var/lib/.zeatend-kept-kubesolo-local-path-storage"),
-            Distribution::Rke2 => None,
-        };
-        let local = self
-            .distribution
-            .layout()
-            .local_path
-            .zip(stash)
-            .map(|(path, stash)| Volume {
-                path,
-                stash: Some(stash),
-            });
+        // K3s's uninstall removes the data directory around the local-path volumes.
+        let local = (self.distribution == Distribution::K3s).then_some(Volume {
+            path: "/var/lib/rancher/k3s/storage",
+            stash: Some("/var/lib/rancher/.zeatend-kept-k3s-storage"),
+        });
         local
             .into_iter()
             .chain([ZEABUR_STORAGE, LONGHORN].map(|path| Volume { path, stash: None }))
@@ -180,41 +154,36 @@ pub struct Uninstall {
 /// The nodes on a host where `exists` says which paths exist.
 pub fn detect(exists: impl Fn(&str) -> bool) -> Vec<Node> {
     let mut nodes = Vec::new();
-    let joined = |rancher: Rancher| exists(rancher.paths().join_token_file);
+    let joined = |distribution: Distribution| exists(distribution.layout().join_token_file);
     let k3s = Distribution::K3s.layout();
     let rke2 = Distribution::Rke2.layout();
-    let kubesolo = Distribution::KubeSolo.layout();
-    if k3s.server_uninstall.is_some_and(&exists) {
+    if exists(k3s.server_uninstall) {
         // `join` takes no K3s server today; a server with a join token joined all the same.
-        let joined = joined(Rancher::K3s);
+        let joined = joined(Distribution::K3s);
         nodes.push(Node::new(Distribution::K3s, Role::Server, joined));
     }
-    if k3s.agent_uninstall.is_some_and(&exists) {
+    if exists(k3s.agent_uninstall) {
         nodes.push(Node::new(Distribution::K3s, Role::Worker, true));
     }
-    if rke2.server_uninstall.is_some_and(&exists) {
+    if exists(rke2.server_uninstall) {
         // Only a server has its own token.
-        let role = if exists(Rancher::Rke2.paths().server_token_file) {
+        let role = if exists(rke2.server_token_file) {
             Role::Server
         } else {
             Role::Worker
         };
-        let joined = role == Role::Worker || joined(Rancher::Rke2);
+        let joined = role == Role::Worker || joined(Distribution::Rke2);
         nodes.push(Node::new(Distribution::Rke2, role, joined));
-    }
-    if exists(kubesolo.binary) || exists(kubesolo::UNIT_FILE) {
-        nodes.push(Node::new(Distribution::KubeSolo, Role::Server, false));
     }
     nodes
 }
 
 /// Every kind of node, for a host where none is left: zeatend removes what any of them left.
-const ALL_NODES: [Node; 5] = [
+const ALL_NODES: [Node; 4] = [
     Node::new(Distribution::K3s, Role::Server, false),
     Node::new(Distribution::K3s, Role::Worker, true),
     Node::new(Distribution::Rke2, Role::Server, true),
     Node::new(Distribution::Rke2, Role::Worker, true),
-    Node::new(Distribution::KubeSolo, Role::Server, false),
 ];
 
 /// What `uninstall` removes and keeps for `nodes`.
@@ -234,7 +203,7 @@ pub fn plan(nodes: Vec<Node>) -> Uninstall {
     let mut keep = Vec::new();
     if nodes.is_empty() {
         let named = |path: &str| {
-            ["k3s", "rke2", "kubesolo", "zeatend"]
+            ["k3s", "rke2", "zeatend"]
                 .iter()
                 .any(|name| path.contains(name))
         };
@@ -275,7 +244,7 @@ pub fn describe(
         out.push('\n');
     };
     if plan.nodes.is_empty() {
-        line("K3s, RKE2 and KubeSolo are not installed on this host.");
+        line("K3s and RKE2 are not installed on this host.");
     } else {
         let titles: Vec<String> = plan.nodes.iter().map(|n| n.title()).collect();
         line(&format!(
@@ -379,11 +348,7 @@ pub enum PodRoute<'a> {
 
 /// Select only routes tied to a plugin or a device that has gone.
 #[must_use]
-pub fn pod_routes<'a>(
-    routes: &'a str,
-    bridge: Option<&str>,
-    gone: impl Fn(&str) -> bool,
-) -> Vec<PodRoute<'a>> {
+pub fn pod_routes(routes: &str, gone: impl Fn(&str) -> bool) -> Vec<PodRoute<'_>> {
     routes
         .lines()
         .filter_map(|line| {
@@ -417,7 +382,6 @@ pub fn pod_routes<'a>(
                 || !(dev == "cni0"
                     || dev.starts_with("flannel.")
                     || dev.starts_with("cali")
-                    || Some(dev) == bridge
                     || gone(dev))
             {
                 return Some(PodRoute::Keep(line));
@@ -458,10 +422,6 @@ mod tests {
     const RKE2_KILLALL: &str = "/usr/local/bin/rke2-killall.sh";
     const K3S_LOCAL_PATH: &str = "/var/lib/rancher/k3s/storage";
     const RANCHER_STATE_DIR: &str = "/var/lib/rancher/zeatend";
-    const KUBESOLO_BINARY: &str = "/usr/local/bin/kubesolo";
-    const KUBESOLO_DATA_DIR: &str = "/var/lib/kubesolo";
-    const KUBESOLO_STATE_DIR: &str = "/var/lib/zeatend";
-    const KUBESOLO_LOCAL_PATH: &str = "/var/lib/kubesolo/local-path-storage";
     const ZEATEND_CONFIG: &str = "/etc/zeatend/config.yaml";
 
     const K3S_SERVER: Node = Node::new(Distribution::K3s, Role::Server, false);
@@ -469,7 +429,6 @@ mod tests {
     const RKE2_FIRST: Node = Node::new(Distribution::Rke2, Role::Server, false);
     const RKE2_JOINED: Node = Node::new(Distribution::Rke2, Role::Server, true);
     const RKE2_WORKER: Node = Node::new(Distribution::Rke2, Role::Worker, true);
-    const KUBESOLO: Node = Node::new(Distribution::KubeSolo, Role::Server, false);
 
     fn tree_paths(node: Node) -> Vec<String> {
         node.footprint()
@@ -523,7 +482,7 @@ mod tests {
     /// files they write.
     fn installs() -> Vec<(Node, Vec<String>)> {
         let mut installs = Vec::new();
-        for distribution in ["k3s", "rke2", "kubesolo"] {
+        for distribution in ["k3s", "rke2"] {
             for extra in [
                 "",
                 "disable: [traefik, metrics-server]\n",
@@ -554,15 +513,8 @@ mod tests {
                         );
                         paths.push(format!("{}/record", layout.state_dir));
                         paths.push(format!("{}/downloads/v1/file", layout.state_dir));
-                        match config.distribution {
-                            Distribution::K3s => paths.push(k3s::AUDIT_LOG_DIR.to_owned()),
-                            Distribution::KubeSolo => paths.extend(
-                                [layout.binary, layout.kubectl]
-                                    .into_iter()
-                                    .chain(layout.kubeconfig)
-                                    .map(str::to_owned),
-                            ),
-                            Distribution::Rke2 => {}
+                        if config.distribution == Distribution::K3s {
+                            paths.push(k3s::AUDIT_LOG_DIR.to_owned());
                         }
                         installs.push((node, paths));
                     }
@@ -593,8 +545,8 @@ mod tests {
                     },
                 )
                 .unwrap();
-                let rancher = plan.cluster.distribution;
-                let node = Node::new(rancher.into(), config.join.role, true);
+                let distribution = plan.cluster.distribution;
+                let node = Node::new(distribution, config.join.role, true);
                 let mut paths = plan.host_file_paths;
                 paths.extend(
                     plan.longhorn
@@ -602,11 +554,8 @@ mod tests {
                         .flat_map(|p| &p.files)
                         .map(|f| f.path.clone()),
                 );
-                paths.push(rancher.paths().join_token_file.to_owned());
-                paths.push(format!(
-                    "{}/record",
-                    rancher.distribution().layout().state_dir
-                ));
+                paths.push(distribution.layout().join_token_file.to_owned());
+                paths.push(format!("{}/record", distribution.layout().state_dir));
                 installs.push((node, paths));
             }
         }
@@ -616,7 +565,7 @@ mod tests {
     #[test]
     fn uninstall_removes_every_path_an_install_writes() {
         let installs = installs();
-        for node in [K3S_SERVER, K3S_WORKER, RKE2_FIRST, RKE2_WORKER, KUBESOLO] {
+        for node in [K3S_SERVER, K3S_WORKER, RKE2_FIRST, RKE2_WORKER] {
             let (role, d) = (node.role, node.distribution);
             assert!(
                 installs
@@ -649,7 +598,7 @@ mod tests {
             vec![RKE2_FIRST]
         );
         assert_eq!(
-            Rancher::Rke2.paths().server_token_file,
+            Distribution::Rke2.layout().server_token_file,
             "/var/lib/rancher/rke2/server/token"
         );
         assert_eq!(
@@ -660,29 +609,21 @@ mod tests {
             ]),
             vec![RKE2_JOINED]
         );
-        assert_eq!(host(&[KUBESOLO_BINARY]), vec![KUBESOLO]);
-        assert_eq!(host(&[kubesolo::UNIT_FILE]), vec![KUBESOLO]);
         // Volumes that an earlier uninstall kept are not an install.
-        assert_eq!(host(&[KUBESOLO_DATA_DIR, K3S_LOCAL_PATH]), Vec::new());
+        assert_eq!(host(&[K3S_LOCAL_PATH]), Vec::new());
     }
 
     #[test]
     fn the_scripts_are_where_the_releases_put_them() {
         let rke2 = Distribution::Rke2.layout();
         for script in [rke2.server_uninstall, rke2.agent_uninstall, rke2.killall] {
-            assert!(script.is_some_and(|s| s.starts_with(rke2::PREFIX)));
+            assert!(script.starts_with(rke2::PREFIX));
         }
-        assert_eq!(rke2.killall, Some(RKE2_KILLALL));
+        assert_eq!(rke2.killall, RKE2_KILLALL);
         assert_eq!(parent(K3S_UNINSTALL), parent(k3s::BINARY));
-        assert_eq!(K3S_SERVER.script(), Some(K3S_UNINSTALL));
-        assert_eq!(K3S_WORKER.script(), Some(K3S_AGENT_UNINSTALL));
-        assert_eq!(RKE2_WORKER.script(), Some(RKE2_UNINSTALL));
-        assert_eq!(KUBESOLO.script(), None);
-        assert!(KUBESOLO_LOCAL_PATH.starts_with(KUBESOLO_DATA_DIR));
-        assert_eq!(
-            Distribution::KubeSolo.layout().local_path,
-            Some(KUBESOLO_LOCAL_PATH)
-        );
+        assert_eq!(K3S_SERVER.script(), K3S_UNINSTALL);
+        assert_eq!(K3S_WORKER.script(), K3S_AGENT_UNINSTALL);
+        assert_eq!(RKE2_WORKER.script(), RKE2_UNINSTALL);
     }
 
     #[test]
@@ -717,27 +658,6 @@ mod tests {
     }
 
     #[test]
-    fn kubesolo_is_removed_by_zeatend_itself() {
-        let paths = tree_paths(KUBESOLO);
-        for path in [
-            kubesolo::UNIT_FILE,
-            KUBESOLO_BINARY,
-            KUBESOLO_DATA_DIR,
-            kubesolo::CNI_CONFIG,
-        ] {
-            assert!(paths.contains(&path.to_owned()), "{path}");
-        }
-        assert!(!paths.contains(&RANCHER_STATE_DIR.to_owned()));
-        // The person's configuration in /etc/zeatend stays; the directory goes only when empty.
-        assert!(!removed(KUBESOLO, ZEATEND_CONFIG));
-        assert!(
-            KUBESOLO
-                .footprint()
-                .contains(&Remove::EmptyDir("/etc/zeatend".to_owned()))
-        );
-    }
-
-    #[test]
     fn volumes_are_named_for_each_distribution() {
         let paths = |node: Node| node.volumes().iter().map(|v| v.path).collect::<Vec<_>>();
         assert_eq!(
@@ -745,17 +665,10 @@ mod tests {
             [K3S_LOCAL_PATH, ZEABUR_STORAGE, LONGHORN]
         );
         assert_eq!(paths(RKE2_WORKER), [ZEABUR_STORAGE, LONGHORN]);
-        assert_eq!(
-            paths(KUBESOLO),
-            [KUBESOLO_LOCAL_PATH, ZEABUR_STORAGE, LONGHORN]
-        );
         // Only the volumes inside a directory the uninstall removes move out of its way.
-        for node in [K3S_SERVER, K3S_WORKER, RKE2_FIRST, KUBESOLO] {
+        for node in [K3S_SERVER, K3S_WORKER, RKE2_FIRST] {
             for volume in node.volumes() {
-                assert_eq!(
-                    volume.stash.is_some(),
-                    [K3S_LOCAL_PATH, KUBESOLO_LOCAL_PATH].contains(&volume.path)
-                );
+                assert_eq!(volume.stash.is_some(), volume.path == K3S_LOCAL_PATH);
             }
         }
     }
@@ -764,7 +677,6 @@ mod tests {
     fn a_host_without_a_node_leaves_shared_paths_alone() {
         let leftovers = plan(Vec::new());
         for path in [
-            kubesolo::CNI_CONFIG,
             APPARMOR_PROFILE,
             "/etc/systemd/logind.conf.d/99-kubelet.conf",
             "/var/lib/rancher",
@@ -778,17 +690,17 @@ mod tests {
     fn a_host_without_a_node_is_checked_for_what_any_node_left() {
         let leftovers = plan(Vec::new());
         assert_eq!(leftovers.nodes, Vec::new());
-        for path in [RANCHER_STATE_DIR, KUBESOLO_STATE_DIR] {
-            assert!(leftovers.remove.contains(&Remove::Tree(path.to_owned())));
-        }
+        assert!(
+            leftovers
+                .remove
+                .contains(&Remove::Tree(RANCHER_STATE_DIR.to_owned()))
+        );
         let paths: Vec<&str> = leftovers.volumes.iter().map(|v| v.path).collect();
         for path in [ZEABUR_STORAGE, LONGHORN] {
             assert!(leftovers.keep.iter().any(|p| p == path));
             assert!(!paths.contains(&path));
         }
-        for path in [K3S_LOCAL_PATH, KUBESOLO_LOCAL_PATH] {
-            assert!(paths.contains(&path));
-        }
+        assert!(paths.contains(&K3S_LOCAL_PATH));
         let first_empty_dir = leftovers
             .remove
             .iter()
@@ -835,8 +747,6 @@ mod tests {
         assert!(!deleting.contains("These stay"), "{deleting}");
         let rke2 = describe(&plan(vec![RKE2_FIRST]), &[], &[], false, &[]);
         assert!(rke2.contains("the etcd user"), "{rke2}");
-        let solo = describe(&plan(vec![KUBESOLO]), &[], &[], false, &[]);
-        assert!(solo.contains("zeatend stops KubeSolo"), "{solo}");
     }
 
     #[test]
@@ -849,19 +759,21 @@ mod tests {
     fn pod_routes_keep_static_routes_and_select_the_plugin_device() {
         let routes = "10.42.3.0/24 dev eth0 proto static\n10.42.3.0/24 dev cali42 scope link";
         assert_eq!(
-            pod_routes(routes, None, |_| false),
+            pod_routes(routes, |_| false),
             [
                 PodRoute::Keep("10.42.3.0/24 dev eth0 proto static"),
                 PodRoute::Delete(vec!["route", "del", "10.42.3.0/24", "dev", "cali42"])
             ]
         );
-        let routes = "10.42.1.0/24 dev gone0\n10.42.2.0/24 dev solo0";
         assert_eq!(
-            pod_routes(routes, Some("solo0"), |name| name == "gone0"),
-            [
-                PodRoute::Delete(vec!["route", "del", "10.42.1.0/24", "dev", "gone0"]),
-                PodRoute::Delete(vec!["route", "del", "10.42.2.0/24", "dev", "solo0"]),
-            ]
+            pod_routes("10.42.1.0/24 dev gone0", |name| name == "gone0"),
+            [PodRoute::Delete(vec![
+                "route",
+                "del",
+                "10.42.1.0/24",
+                "dev",
+                "gone0"
+            ])]
         );
     }
 
@@ -878,7 +790,7 @@ mod tests {
                       unreachable 10.42.7.9\n\
                       192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.20\n";
         assert_eq!(
-            pod_routes(routes, None, |_| false),
+            pod_routes(routes, |_| false),
             [
                 PodRoute::Delete(vec![
                     "route",

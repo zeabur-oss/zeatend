@@ -2,7 +2,7 @@
 # Installs a cluster on this host with zeatend, as a person would, runs the cluster tests on it,
 # applies again and uninstalls. It changes the host: run it on a disposable machine only.
 #
-#   scripts/ci/cluster.sh <k3s|rke2|kubesolo>
+#   scripts/ci/cluster.sh <k3s|rke2>
 #
 # cluster-vm.sh runs it in a virtual machine without Cargo, with ZEATEND_BIN and ZEATEND_TESTS (a
 # nextest archive) set.
@@ -10,11 +10,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
 
-distribution="${1:?usage: cluster.sh <k3s|rke2|kubesolo>}"
+distribution="${1:?usage: cluster.sh <k3s|rke2>}"
 case "$distribution" in
   k3s) admin=/etc/rancher/k3s/k3s.yaml ;;
   rke2) admin=/etc/rancher/rke2/rke2.yaml ;;
-  kubesolo) admin=/var/lib/kubesolo/pki/admin/admin.kubeconfig ;;
   *) echo "unknown distribution $distribution" >&2; exit 2 ;;
 esac
 unit="$distribution"
@@ -65,7 +64,7 @@ openssl x509 -req -in "$issuer/server.csr" -CA "$issuer/ca.pem" -CAkey "$issuer/
   -extfile <(printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n') 2>/dev/null
 openssl x509 -in "$issuer/server.pem" -outform DER -out "$issuer/server.der"
 openssl pkcs8 -topk8 -nocrypt -in "$issuer/server.key" -outform DER -out "$issuer/server.key.der"
-export ZEATEND_TEST_ISSUER_DIR="$issuer" ZEATEND_TEST_DISTRIBUTION="$distribution"
+export ZEATEND_TEST_ISSUER_DIR="$issuer"
 
 # Writes the configuration with the issuer for the audiences in $1, such as `[kubernetes]`.
 write_config() {
@@ -165,12 +164,8 @@ kubectl get nodes -o wide
 status=0
 sudo "$zeatend" --config "$config" doctor || status=$?
 ((status <= 1)) || { echo "zeatend doctor exited $status" >&2; exit 1; }
-# KubeSolo enforces no NetworkPolicy (crates/zeatend-plan/src/kubesolo.rs), so it has no
-# isolation to test.
-if [[ "$distribution" != kubesolo ]]; then
-  step="test network policies"
-  cluster_tests 'binary(kubernetes) and not test(trusted_issuer)'
-fi
+step="test network policies"
+cluster_tests 'binary(kubernetes) and not test(trusted_issuer)'
 step="test the JWT issuer"
 jwt_test kubernetes
 

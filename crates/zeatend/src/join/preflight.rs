@@ -65,7 +65,6 @@ pub(super) fn describe(check: &Check) -> ResultLine {
         Topic::HighAvailability => "Plan an odd number of etcd members.",
         Topic::NodeName => "Choose a unique host.nodeName.",
         Topic::CrashKernel
-        | Topic::Docker
         | Topic::Service
         | Topic::Api
         | Topic::InstallRecord
@@ -113,7 +112,7 @@ fn member(nodes: &[Node], name: &str, machine: &str, anchors: &[String]) -> bool
 }
 
 async fn joined(config: &JoinConfig, facts: &JoinFacts, token: &str) -> bool {
-    let (Ok(d), Some(name)) = (config.rancher(), &facts.facts.node_name) else {
+    let Some(name) = &facts.facts.node_name else {
         return false;
     };
     let Ok(machine) = std::fs::read_to_string("/etc/machine-id") else {
@@ -128,14 +127,16 @@ async fn joined(config: &JoinConfig, facts: &JoinFacts, token: &str) -> bool {
             .is_ok_and(|nodes| member(&nodes.items, name, machine.trim(), &snapshot.node_uids));
     }
 
+    let distribution = config.distribution;
     // The Node authorizer only permits the kubelet to get its own Node. Bind that
     // identity to the server and credentials installed by the original join.
-    let Ok(expected) = d.join_file(&config.join.server) else {
+    let Ok(expected) = distribution.join_file(&config.join.server) else {
         return false;
     };
     std::fs::read_to_string(expected.path).is_ok_and(|saved| saved == expected.content)
-        && std::fs::read_to_string(d.paths().join_token_file).is_ok_and(|old| old.trim() == token)
-        && super::own_kubectl(d)
+        && std::fs::read_to_string(distribution.layout().join_token_file)
+            .is_ok_and(|old| old.trim() == token)
+        && super::own_kubectl(distribution)
             .get::<Node>("node", name, None)
             .await
             .is_ok_and(|node| node.is_some_and(|n| same_machine(&n, name, machine.trim())))
@@ -175,15 +176,19 @@ fn cluster_checks(config: &JoinConfig, joined: bool, checks: &mut Vec<ResultLine
         REFRESH,
     ));
     let allowed = match snapshot.distribution {
-        Distribution::KubeSolo => false,
         Distribution::K3s => config.join.role == Role::Worker || snapshot.etcd,
         Distribution::Rke2 => true,
     };
     checks.push(line(
         Topic::HighAvailability,
         if allowed { Status::Pass } else { Status::Fail },
-        format!("Requested {} on {} (etcd: {}).", config.join.role.as_str(), snapshot.distribution.title(), snapshot.etcd),
-        "KubeSolo takes no nodes. For K3s choose a worker or enable embedded etcd on the first server.",
+        format!(
+            "Requested {} on {} (etcd: {}).",
+            config.join.role.as_str(),
+            snapshot.distribution.title(),
+            snapshot.etcd
+        ),
+        "For K3s choose a worker or enable embedded etcd on the first server.",
     ));
 }
 
@@ -200,16 +205,13 @@ pub(super) fn fingerprint(config: &JoinConfig, token: &str) -> Result<String, su
 }
 
 fn resumable(config: &JoinConfig, token: &str, root: &Path) -> bool {
-    let Ok(distribution) = config.rancher() else {
-        return false;
-    };
     let layout = config.distribution.layout();
     let at = |path: &str| root.join(path.trim_start_matches('/'));
     // A kubelet or server that has acquired credentials must prove live membership.
     if [
         layout.kubelet_cert,
         layout.admin_kubeconfig,
-        distribution.paths().kubelet_kubeconfig,
+        layout.kubelet_kubeconfig,
     ]
     .iter()
     .any(|path| at(path).try_exists().unwrap_or(true))
@@ -405,10 +407,10 @@ mod tests {
         checks.clear();
         cluster_checks(&config, true, &mut checks);
         assert!(checks.iter().all(|c| c.status == Status::Pass));
-        config.join.cluster.as_mut().unwrap().distribution = Distribution::KubeSolo;
+        config.join.cluster.as_mut().unwrap().distribution = Distribution::Rke2;
         checks.clear();
         cluster_checks(&config, false, &mut checks);
-        assert!(checks.iter().all(|c| c.status == Status::Fail));
+        assert_eq!(checks.first().unwrap().status, Status::Fail);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Zeabur Zeatend: a Kubernetes cluster manager for K3s, RKE2 and KubeSolo over SSH, with a terminal
+Zeabur Zeatend: a Kubernetes cluster manager for K3s and RKE2 over SSH, with a terminal
 UI. A Rust workspace in `crates/`: the binary `zeatend` (`crates/zeatend`), the host operations
 (`crates/zeatend-host`) and the plan, which does no I/O (`crates/zeatend-plan`).
 

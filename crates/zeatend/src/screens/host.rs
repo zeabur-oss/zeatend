@@ -10,13 +10,6 @@ use zeatend_plan::config::Role;
 use zeatend_plan::finding::Check;
 use zeatend_plan::plan::Facts;
 
-/// The distributions, in the order the Server screen lists them.
-pub(crate) const DISTRIBUTIONS: [Distribution; 3] = [
-    Distribution::KubeSolo,
-    Distribution::K3s,
-    Distribution::Rke2,
-];
-
 /// This host.
 #[derive(Debug, Clone)]
 pub(crate) struct Host {
@@ -55,8 +48,7 @@ pub(crate) async fn read(require_encrypted_disk: bool) -> Result<Host, HostError
     let facts = facts::read(None).await?;
     let addresses = facts::addresses().await;
     let os_release = fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let (kubesolo, k3s, rke2) = tokio::join!(
-        checks(Distribution::KubeSolo, require_encrypted_disk),
+    let (k3s, rke2) = tokio::join!(
         checks(Distribution::K3s, require_encrypted_disk),
         checks(Distribution::Rke2, require_encrypted_disk),
     );
@@ -66,11 +58,7 @@ pub(crate) async fn read(require_encrypted_disk: bool) -> Result<Host, HostError
         cpus: std::thread::available_parallelism().map_or(1, NonZero::get),
         memory_mib: facts.memory_mib(),
         addresses,
-        checks: vec![
-            (Distribution::KubeSolo, kubesolo),
-            (Distribution::K3s, k3s),
-            (Distribution::Rke2, rke2),
-        ],
+        checks: vec![(Distribution::K3s, k3s), (Distribution::Rke2, rke2)],
         facts,
     })
 }

@@ -8,7 +8,7 @@ allow-print-in-tests = true
 avoid-breaking-exported-api = false
 
 # Proper nouns that doc_markdown would otherwise ask to wrap in backticks.
-doc-valid-idents = ["GitHub", "KubeSolo", "RKE2", "K3s", ".."]
+doc-valid-idents = ["GitHub", "RKE2", "K3s", ".."]
 
 # Known shapes are typed structs, not `serde_json::Value` accessors. A field that is renamed or
 # misspelled then fails to compile instead of reading `None`.

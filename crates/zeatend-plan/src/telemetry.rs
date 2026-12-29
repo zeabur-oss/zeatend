@@ -211,7 +211,7 @@ pub enum Command {
 pub struct Run {
     /// The version of zeatend.
     pub zeatend_version: &'static str,
-    /// `k3s`, `rke2` or `kubesolo`.
+    /// `k3s` or `rke2`.
     pub distribution: Distribution,
     /// `server` or `worker`; the first node is a server.
     pub role: Role,

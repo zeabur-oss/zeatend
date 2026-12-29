@@ -7,18 +7,18 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cluster::{self, Distribution, HostFile, Rancher};
+use crate::cluster::{self, Distribution, HostFile};
 use crate::config::{Config, Role};
 use crate::finding::{Check, Finding};
 use crate::longhorn::{self, Storage};
-use crate::pins::{self, K3S, K3s, KUBECTL, KUBESOLO, RKE2};
+use crate::pins::{self, K3S, K3s, RKE2};
 use crate::precondition::Preconditions;
 use crate::record::{Changes, Record};
 use crate::registry::{self, Password, Proxy};
 use crate::size::{from_mib, to_mib};
 use crate::tuning::{HostTuning, MemoryPreset, serialize_preset_in_bytes};
 use crate::upgrade::{self, Kubernetes};
-use crate::{PlanError, kubesolo, node_name};
+use crate::{PlanError, node_name};
 
 /// The label and field manager on everything zeatend creates.
 pub const MANAGER: &str = "zeatend";
@@ -63,7 +63,7 @@ pub struct Facts {
     pub inotify_max_user_watches: u64,
     /// The family of the primary service network when the K3s or RKE2 configuration on the host
     /// sets `service-cidr`; a server's advertised address takes it. See
-    /// [`crate::cluster::Rancher::service_family`].
+    /// [`crate::cluster::Distribution::service_family`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_family: Option<cluster::IpFamily>,
     /// The K3s configuration on the host turns flannel off: an earlier install gave the cluster a
@@ -74,8 +74,7 @@ pub struct Facts {
     #[serde(skip)]
     pub longhorn: Option<longhorn::HostState>,
     /// The files of registry and proxy settings that zeatend wrote on the host before, among
-    /// [`crate::registry::optional_files`] and the `hosts.toml` files of `KubeSolo`, and RKE2's
-    /// [`Rancher::canal_config`].
+    /// [`crate::registry::optional_files`] and RKE2's [`Distribution::canal_config`].
     #[serde(default)]
     pub registry_files: Vec<String>,
     /// The password of each registry host with a `passwordFile`, read on the host.
@@ -139,7 +138,8 @@ pub struct Plan {
     /// The node's name in Kubernetes, written into the distribution's configuration.
     pub node_name: String,
     /// The release and its downloads.
-    pub release: Release,
+    #[serde(serialize_with = "serialize_release")]
+    pub release: ClusterPlan,
     /// The memory preset: the configuration's, else the one of the host's size.
     #[serde(serialize_with = "serialize_preset_in_bytes")]
     pub memory: MemoryPreset,
@@ -165,34 +165,16 @@ pub struct Plan {
     pub preconditions: Preconditions,
 }
 
-/// The release a plan installs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Release {
-    /// K3s or RKE2.
-    Cluster(ClusterPlan),
-    /// `KubeSolo`.
-    KubeSolo(KubeSoloPlan),
-}
-
-impl Release {
-    /// The release tag.
-    #[must_use]
-    pub fn version(&self) -> &str {
-        match self {
-            Self::Cluster(cluster) => &cluster.version,
-            Self::KubeSolo(solo) => &solo.version,
-        }
+/// Serializes the release under the key `cluster`, the shape of `release` in the plan's JSON.
+fn serialize_release<S: serde::Serializer>(
+    release: &ClusterPlan,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Shown<'a> {
+        cluster: &'a ClusterPlan,
     }
-
-    /// The Kubernetes version it runs: from a K3s or RKE2 tag, or the minor `KubeSolo` ships.
-    #[must_use]
-    pub fn kubernetes(&self) -> Option<Kubernetes> {
-        match self {
-            Self::Cluster(cluster) => Kubernetes::parse(&cluster.version),
-            Self::KubeSolo(solo) => Kubernetes::parse(&solo.kubernetes),
-        }
-    }
+    Shown { cluster: release }.serialize(serializer)
 }
 
 /// The K3s or RKE2 release and its downloads.
@@ -200,7 +182,7 @@ impl Release {
 #[serde(rename_all = "camelCase")]
 pub struct ClusterPlan {
     /// K3s or RKE2.
-    pub distribution: Rancher,
+    pub distribution: Distribution,
     /// Release tag.
     pub version: String,
     /// Whether the digests come from zeatend (`true`) or the release's own list.
@@ -229,22 +211,6 @@ impl ClusterPlan {
     }
 }
 
-/// The `KubeSolo` release and its downloads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KubeSoloPlan {
-    /// Release tag.
-    pub version: String,
-    /// The Kubernetes minor it ships.
-    pub kubernetes: String,
-    /// The offline archive.
-    pub download: Download,
-    /// The kubectl zeatend uses; `KubeSolo` ships none.
-    pub kubectl: Download,
-    /// The proxy the downloads go through; `None` leaves it to the environment.
-    pub proxy: Option<Proxy>,
-}
-
 /// One download.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,22 +223,12 @@ pub struct Download {
     pub sha256: Option<String>,
 }
 
-impl From<pins::Asset> for Download {
-    fn from(asset: pins::Asset) -> Self {
-        Self {
-            file: asset.file,
-            url: asset.url,
-            sha256: Some(asset.sha256.to_owned()),
-        }
-    }
-}
-
 /// Computes the plan of the first node.
 ///
 /// # Errors
 ///
 /// When a newer zeatend applied, the architecture has no release, the node name cannot be used,
-/// a first install of K3s or RKE2 does not fit in the host's memory, or the plan would downgrade
+/// a first install does not fit in the host's memory, or the plan would downgrade
 /// the release or skip a Kubernetes minor version (see [`upgrade`]).
 pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     facts.check_zeatend_version()?;
@@ -281,65 +237,41 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
         .into_iter()
         .collect();
     let (preset, tuning) = tuning(config, facts.memory_mib())?;
-    let mut canal_iface = None;
-    let (release, mut host_files) = if let Some(rancher) = config.distribution.rancher() {
-        memory(rancher, facts, &mut findings)?;
-        let mut cluster = cluster_plan(
-            rancher,
-            config.version.as_deref(),
-            &facts.arch,
-            &mut findings,
-        )?;
-        cluster.proxy.clone_from(&config.proxy);
-        let mut files = rancher.server_files(&cluster::Options {
-            tls_san: config.host.tls_san.clone(),
-            tuning,
-            own_network: rancher == Rancher::K3s && facts.k3s_own_network,
-            cluster_init: config.cluster_init,
-            disable: config.disable.clone(),
-            api_server: config.api_server.clone(),
-        })?;
-        files.push(rancher.node_name_file(&node_name)?);
-        let interface = config.network.interface.as_deref();
-        files.extend(rancher.node_ip_file(
-            Role::Server,
-            facts.service_family,
-            interface,
-            &facts.node_ips,
-            &facts.external_ips,
-        )?);
-        let written = facts.registry_files.contains(&Rancher::canal_config_path());
-        files.extend(rancher.canal_config(interface, written)?);
-        canal_iface = rancher.canal_iface(interface, written).map(str::to_owned);
-        (Release::Cluster(cluster), files)
-    } else {
-        let arch = facts.arch.as_str();
-        let no_release = || PlanError::Arch(arch.to_owned());
-        if facts.memory_mib() < kubesolo::MIN_MEMORY_MIB {
-            findings.push(Finding::MemoryLow {
-                have_bytes: facts.memory_bytes,
-                min_bytes: from_mib(kubesolo::MIN_MEMORY_MIB),
-                distribution: Distribution::KubeSolo,
-            });
-        }
-        let solo = KubeSoloPlan {
-            version: KUBESOLO.version.to_owned(),
-            kubernetes: KUBESOLO.kubernetes.to_owned(),
-            download: KUBESOLO.archive(arch).ok_or_else(no_release)?.into(),
-            kubectl: KUBECTL.binary(arch).ok_or_else(no_release)?.into(),
-            proxy: config.proxy.clone(),
-        };
-        let files = kubesolo::host_files(&kubesolo::Options {
-            node_name: node_name.clone(),
-            node_ip: facts.node_ips.first().cloned(),
-            tls_san: config.host.tls_san.clone(),
-            api_server: config.api_server.clone(),
-            tuning,
-        })?;
-        (Release::KubeSolo(solo), files)
-    };
+    let distribution = config.distribution;
+    memory(distribution, facts, &mut findings)?;
+    let mut release = cluster_plan(
+        distribution,
+        config.version.as_deref(),
+        &facts.arch,
+        &mut findings,
+    )?;
+    release.proxy.clone_from(&config.proxy);
+    let mut host_files = distribution.server_files(&cluster::Options {
+        tls_san: config.host.tls_san.clone(),
+        tuning,
+        own_network: distribution == Distribution::K3s && facts.k3s_own_network,
+        cluster_init: config.cluster_init,
+        disable: config.disable.clone(),
+        api_server: config.api_server.clone(),
+    })?;
+    host_files.push(distribution.node_name_file(&node_name)?);
+    let interface = config.network.interface.as_deref();
+    host_files.extend(distribution.node_ip_file(
+        Role::Server,
+        facts.service_family,
+        interface,
+        &facts.node_ips,
+        &facts.external_ips,
+    )?);
+    let written = facts
+        .registry_files
+        .contains(&Distribution::canal_config_path());
+    host_files.extend(distribution.canal_config(interface, written)?);
+    let canal_iface = distribution
+        .canal_iface(interface, written)
+        .map(str::to_owned);
     host_files.extend(config.registry(&facts.registry_passwords).files(
-        config.distribution,
+        distribution,
         Role::Server,
         &facts.node_ips,
     )?);
@@ -348,20 +280,20 @@ pub fn plan(config: &Config, facts: &Facts) -> Result<Plan, PlanError> {
     upgrade::check_release(
         facts.installed.as_deref(),
         facts.record.as_ref(),
-        config.distribution,
-        release.version(),
+        distribution,
+        &release.version,
     )?;
-    if let Some(planned) = release.kubernetes() {
-        upgrade::check_kubernetes(facts.kubernetes, planned, Role::Server, config.distribution)?;
+    if let Some(planned) = Kubernetes::parse(&release.version) {
+        upgrade::check_kubernetes(facts.kubernetes, planned, Role::Server, distribution)?;
     }
     let changes = facts
         .record
         .as_ref()
-        .map(|r| Changes::new(r, release.version()));
+        .map(|r| Changes::new(r, &release.version));
     let longhorn = facts.longhorn(config.storage)?;
     Ok(Plan {
         facts: facts.clone(),
-        distribution: config.distribution,
+        distribution,
         node_name,
         release,
         memory: preset,
@@ -384,7 +316,8 @@ fn tuning(config: &Config, memory_mib: u64) -> Result<(MemoryPreset, HostTuning)
         .memory
         .unwrap_or_else(|| MemoryPreset::of(memory_mib));
     let tuning = HostTuning::new(config.distribution, preset);
-    if let (Some(_), Some(kept)) = (config.memory, tuning.kubelet) {
+    if config.memory.is_some() {
+        let kept = tuning.kubelet;
         let kept = to_mib(kept.system_bytes + kept.kube_bytes + kept.eviction_hard_bytes);
         if kept >= memory_mib {
             return Err(PlanError::Config(format!(
@@ -396,16 +329,20 @@ fn tuning(config: &Config, memory_mib: u64) -> Result<(MemoryPreset, HostTuning)
     Ok((preset, tuning))
 }
 
-/// Stops a first install of K3s or RKE2 on a host with too little memory. A cluster that runs
+/// Stops a first install on a host with too little memory. A cluster that runs
 /// already is upgraded with a warning instead.
-fn memory(rancher: Rancher, facts: &Facts, findings: &mut Vec<Finding>) -> Result<(), PlanError> {
-    let (have, min) = (facts.memory_mib(), rancher.min_memory_mib());
+fn memory(
+    distribution: Distribution,
+    facts: &Facts,
+    findings: &mut Vec<Finding>,
+) -> Result<(), PlanError> {
+    let (have, min) = (facts.memory_mib(), distribution.min_memory_mib());
     if have >= min {
         return Ok(());
     }
     if facts.record.is_none() {
         return Err(PlanError::Memory {
-            distribution: rancher.into(),
+            distribution,
             min,
             have,
         });
@@ -413,7 +350,7 @@ fn memory(rancher: Rancher, facts: &Facts, findings: &mut Vec<Finding>) -> Resul
     findings.push(Finding::MemoryLow {
         have_bytes: from_mib(have),
         min_bytes: from_mib(min),
-        distribution: rancher.into(),
+        distribution,
     });
     Ok(())
 }
@@ -423,14 +360,7 @@ fn memory(rancher: Rancher, facts: &Facts, findings: &mut Vec<Finding>) -> Resul
 /// not install.
 #[must_use]
 pub fn release_urls(distribution: Distribution, version: Option<&str>, arch: &str) -> Vec<String> {
-    let Some(rancher) = distribution.rancher() else {
-        return [KUBESOLO.archive(arch), KUBECTL.binary(arch)]
-            .into_iter()
-            .flatten()
-            .map(|asset| asset.url)
-            .collect();
-    };
-    cluster_plan(rancher, version, arch, &mut Vec::new()).map_or_else(
+    cluster_plan(distribution, version, arch, &mut Vec::new()).map_or_else(
         |_| Vec::new(),
         |cluster| cluster.downloads().map(|d| d.url.clone()).collect(),
     )
@@ -439,13 +369,13 @@ pub fn release_urls(distribution: Distribution, version: Option<&str>, arch: &st
 /// The release of `distribution` and its downloads: the pinned one, or `version` checked against
 /// its own checksum list, with a warning.
 pub(crate) fn cluster_plan(
-    distribution: Rancher,
+    distribution: Distribution,
     version: Option<&str>,
     arch: &str,
     findings: &mut Vec<Finding>,
 ) -> Result<ClusterPlan, PlanError> {
     let unknown_arch = || PlanError::Arch(arch.to_owned());
-    let pinned_version = distribution.distribution().pinned_version();
+    let pinned_version = distribution.pinned_version();
     let (version, pinned) = match version {
         Some(v) if v != pinned_version => {
             findings.push(Finding::ReleaseUnpinned {
@@ -457,8 +387,8 @@ pub(crate) fn cluster_plan(
         Some(_) | None => (pinned_version.to_owned(), true),
     };
     let url: fn(&str, &str) -> String = match distribution {
-        Rancher::K3s => pins::k3s_url,
-        Rancher::Rke2 => pins::rke2_url,
+        Distribution::K3s => pins::k3s_url,
+        Distribution::Rke2 => pins::rke2_url,
     };
     let download = |file: String, sha: &str| Download {
         url: url(&version, &file),
@@ -466,7 +396,7 @@ pub(crate) fn cluster_plan(
         file,
     };
     let (release, images, install_script) = match distribution {
-        Rancher::K3s => (
+        Distribution::K3s => (
             download(
                 K3s::binary_file(arch),
                 K3S.binary.get(arch).ok_or_else(unknown_arch)?,
@@ -481,7 +411,7 @@ pub(crate) fn cluster_plan(
                 sha256: Some(K3S.install_script.to_owned()),
             }),
         ),
-        Rancher::Rke2 => {
+        Distribution::Rke2 => {
             let files = RKE2.files(arch).ok_or_else(unknown_arch)?;
             (
                 download(format!("rke2.linux-{arch}.tar.gz"), files.tarball),
@@ -538,18 +468,7 @@ mod tests {
             rke2.iter().any(|url| url.contains("rke2-images-core")),
             "{rke2:?}"
         );
-        let kubesolo = release_urls(Distribution::KubeSolo, None, "amd64");
-        assert!(
-            kubesolo
-                .iter()
-                .any(|url| url.starts_with("https://dl.k8s.io/")),
-            "{kubesolo:?}"
-        );
-        for distribution in [
-            Distribution::K3s,
-            Distribution::Rke2,
-            Distribution::KubeSolo,
-        ] {
+        for distribution in Distribution::ALL {
             assert!(
                 release_urls(distribution, None, "riscv64").is_empty(),
                 "{distribution:?}"
@@ -636,7 +555,7 @@ mod tests {
                 "advertise-address": "10.0.0.5",
             })
         );
-        let canal = file(&rke2, &Rancher::canal_config_path()).unwrap();
+        let canal = file(&rke2, &Distribution::canal_config_path()).unwrap();
         assert!(
             canal.contains(r#""valuesContent":"flannel:\n  iface: eth1\n""#),
             "{canal}"
@@ -645,17 +564,17 @@ mod tests {
         assert_eq!(k3s.canal_iface, None);
         // Without the setting, nothing names an interface.
         let plain = plan(&config("distribution: rke2\n"), &facts()).unwrap();
-        assert!(file(&plain, &Rancher::canal_config_path()).is_none());
+        assert!(file(&plain, &Distribution::canal_config_path()).is_none());
         assert_eq!(plain.canal_iface, None);
         // Once the setting goes, the manifest stays with a blank interface, because RKE2 keeps
         // the resource of a removed manifest.
         let earlier = Facts {
-            registry_files: vec![Rancher::canal_config_path()],
+            registry_files: vec![Distribution::canal_config_path()],
             ..facts()
         };
         let cleared = plan(&config("distribution: rke2\n"), &earlier).unwrap();
         assert_eq!(cleared.removed_files, Vec::<String>::new());
-        let canal = file(&cleared, &Rancher::canal_config_path()).unwrap();
+        let canal = file(&cleared, &Distribution::canal_config_path()).unwrap();
         assert!(!canal.contains("eth1"), "{canal}");
         // Canal moves back to the default route.
         assert_eq!(cleared.canal_iface.as_deref(), Some(""));
@@ -675,7 +594,7 @@ mod tests {
             matches!(request(old), Err(PlanError::Downgrade { installed, .. }) if installed == new)
         );
         let retry = request(new).unwrap();
-        assert_eq!(retry.release.version(), new);
+        assert_eq!(retry.release.version, new);
         assert_eq!(retry.facts.record, host.record);
     }
 
@@ -717,20 +636,8 @@ mod tests {
     }
 
     #[test]
-    fn a_kubesolo_node_is_named_like_a_k3s_node() {
-        let solo = config("distribution: kubesolo\n");
-        let address = Facts {
-            hostname: "ip-10-211-55-77".to_owned(),
-            ..facts()
-        };
-        assert_eq!(plan(&solo, &address).unwrap().node_name, "node-a1b2c3");
-        let named = config("distribution: kubesolo\nhost:\n  nodeName: db-1\n");
-        assert_eq!(plan(&named, &facts()).unwrap().node_name, "db-1");
-    }
-
-    #[test]
     fn a_node_named_localhost_gets_a_note() {
-        for distribution in ["k3s", "rke2", "kubesolo"] {
+        for distribution in ["k3s", "rke2"] {
             let yaml = format!("distribution: {distribution}\n");
             assert_eq!(
                 localhost_note(&yaml, &localhost()),
@@ -750,21 +657,15 @@ mod tests {
             ..localhost()
         };
         assert_eq!(localhost_note("{}", &registered), None);
-        assert_eq!(
-            localhost_note("distribution: kubesolo\n", &registered),
-            None
-        );
     }
 
     #[test]
     fn k3s_is_the_default_with_flannel_and_the_pinned_release() {
         let plan = plan(&config("{}"), &facts()).unwrap();
         assert_eq!(plan.distribution, Distribution::K3s);
-        let Release::Cluster(cluster) = &plan.release else {
-            panic!("not a cluster");
-        };
+        let cluster = &plan.release;
         assert!(cluster.pinned);
-        assert_eq!(cluster.distribution, Rancher::K3s);
+        assert_eq!(cluster.distribution, Distribution::K3s);
         assert_eq!(cluster.version, K3S.version);
         assert!(cluster.install_script.is_some());
         assert_eq!(plan.memory, MemoryPreset::Medium);
@@ -800,9 +701,7 @@ mod tests {
             &facts(),
         )
         .unwrap();
-        let Release::Cluster(cluster) = &plan.release else {
-            panic!("not a cluster");
-        };
+        let cluster = &plan.release;
         assert!(!cluster.pinned);
         assert_eq!(
             cluster.checksums.as_ref().map(|c| c.file.as_str()),
@@ -814,7 +713,7 @@ mod tests {
 
     #[test]
     fn every_server_gets_the_inotify_limits() {
-        for distribution in ["k3s", "rke2", "kubesolo"] {
+        for distribution in ["k3s", "rke2"] {
             let plan = plan(
                 &config(&format!("distribution: {distribution}\n")),
                 &facts(),
@@ -834,38 +733,6 @@ mod tests {
     }
 
     #[test]
-    fn kubesolo_gets_its_archive_kubectl_and_configuration() {
-        let plan = plan(&config("distribution: kubesolo\n"), &facts()).unwrap();
-        let Release::KubeSolo(solo) = &plan.release else {
-            panic!("not KubeSolo");
-        };
-        assert_eq!(solo.version, KUBESOLO.version);
-        assert!(solo.download.file.ends_with("-linux-arm64-offline.tar.gz"));
-        assert_eq!(solo.kubectl.file, "kubectl");
-        assert_eq!(
-            plan.host_file_paths,
-            [
-                kubesolo::CONFIG_FILE,
-                kubesolo::UNIT_FILE,
-                cluster::INOTIFY_SYSCTL_FILE
-            ]
-        );
-        let small = Facts {
-            memory_bytes: 1024 << 20,
-            ..facts()
-        };
-        let low = super::plan(&config("distribution: kubesolo\n"), &small).unwrap();
-        assert_eq!(
-            low.findings[0].finding,
-            Finding::MemoryLow {
-                have_bytes: 1024 << 20,
-                min_bytes: from_mib(kubesolo::MIN_MEMORY_MIB),
-                distribution: Distribution::KubeSolo,
-            }
-        );
-    }
-
-    #[test]
     fn a_first_install_must_fit_and_an_upgrade_is_warned() {
         let small = Facts {
             memory_bytes: 1800 << 20,
@@ -873,7 +740,6 @@ mod tests {
         };
         let err = plan(&config("{}"), &small).unwrap_err();
         assert!(matches!(err, PlanError::Memory { .. }), "{err}");
-        assert!(err.to_string().contains("distribution: kubesolo"), "{err}");
         let installed = Facts {
             record: Some(Record {
                 zeatend_version: record::ZEATEND_VERSION.to_owned(),
@@ -938,7 +804,7 @@ mod tests {
             inotify_max_user_watches: 0,
             ..facts()
         };
-        for distribution in ["k3s", "rke2", "kubesolo"] {
+        for distribution in ["k3s", "rke2"] {
             let plan = plan(&config(&format!("distribution: {distribution}\n")), &named).unwrap();
             assert_eq!(plan.node_name, "db-1");
             assert!(

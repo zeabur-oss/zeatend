@@ -33,19 +33,19 @@ apiServer:
 
 | 键名 | 默认值 | 含义 |
 | --- | --- | --- |
-| `distribution` | `k3s` | `k3s`、`rke2` 或 `kubesolo`。 |
-| `version` | Zeatend 固定的版本 | K3s 或 RKE2 的版本，例如 `v1.37.1+k3s1` 或 `v1.37.1+rke2r1`。Zeatend 只会用该版本自带的校验和列表检查下载内容，因此安装计划会标记该版本不受支持。KubeSolo 不接受此设置。 |
-| `disable` | 无 | 不让 K3s 或 RKE2 部署的内置组件：`traefik`、`metrics-server`，以及 K3s 的 `local-storage`，即 local-path 存储类。KubeSolo 不内置这些组件。 |
+| `distribution` | `k3s` | `k3s` 或 `rke2`。 |
+| `version` | Zeatend 固定的版本 | K3s 或 RKE2 的版本，例如 `v1.37.1+k3s1` 或 `v1.37.1+rke2r1`。Zeatend 只会用该版本自带的校验和列表检查下载内容，因此安装计划会标记该版本不受支持。 |
+| `disable` | 无 | 不让 K3s 或 RKE2 部署的内置组件：`traefik`、`metrics-server`，以及 K3s 的 `local-storage`，即 local-path 存储类。 |
 | `apiServer.authenticationConfig` | 无 | API 服务器的[身份验证配置](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration)，按 Kubernetes 文档的格式填写。 |
 | `proxy.https` | 无 | HTTPS 代理 `http://<host>:<port>`，Zeatend 的下载和节点的 HTTPS 连接都走它。详见[在连不上 GitHub 的服务器上安装](../get-started/without-github.mdx)。 |
 | `proxy.noProxy` | 无 | 除了集群需要的主机和网段，节点还要直接连接的主机和网段。 |
 | `registryMirrors` | 无 | 为每个镜像仓库（例如 `docker.io`，或代表其他所有仓库的 `"*"`）列出镜像源。containerd 依次尝试，最后才试镜像仓库本身。 |
 | `registryHosts` | 无 | 按 `<host>` 或 `<host>:<port>` 设置镜像源或镜像仓库的 `caFile`、`username` 和 `passwordFile`。 |
-| `network.interface` | 默认路由所在的接口 | 节点注册时使用、Pod 网络经过的接口，例如私有网络上的 `eth1`。参见[使用私有网络](../operations/private-network.mdx)。仅适用于 K3s 和 RKE2。 |
+| `network.interface` | 默认路由所在的接口 | 节点注册时使用、Pod 网络经过的接口，例如私有网络上的 `eth1`。参见[使用私有网络](../operations/private-network.mdx)。 |
 | `host.tlsSan` | 无 | 为 API 服务器证书添加的名称和地址，例如 DNS 名称。 |
 | `host.nodeName` | 主机名 | 节点在 Kubernetes 中的名称。 |
 | `host.requireEncryptedDisk` | `false` | 集群数据不在加密磁盘上时，停止安装。 |
-| `storage.longhorn` | `false` | 为 Longhorn 准备节点，详见 [Longhorn](#longhorn)。仅限 K3s 和 RKE2。 |
+| `storage.longhorn` | `false` | 为 Longhorn 准备节点，详见 [Longhorn](#longhorn)。 |
 | `clusterInit` | `false` | 设为 `true` 时，集群数据改存在内嵌 etcd 而不是 SQLite，其他服务器才能加入。已安装的服务器会在下次 `apply` 时把数据迁移到 etcd。详见[添加 K3s 服务器节点](../operations/add-nodes.mdx#添加-k3s-服务器节点)。仅限 K3s。 |
 | `memory.preset` | 按主机内存决定 | `small`、`medium`、`large` 或 `custom`，决定留给 K3s 的内存，详见[内存预设](#内存预设)。仅限 K3s。 |
 | `telemetry` | `on` | `on`、`off` 或 `debug`，与 `ZEATEND_TELEMETRY` 的取值相同。`off` 会关闭[体验计划](telemetry.mdx)，`debug` 只打印会发送的内容。`true` 和 `false` 仍可使用，等同于 `on` 和 `off`。 |
@@ -56,7 +56,7 @@ apiServer:
 
 ### 身份验证配置
 
-Zeatend 只检查 `apiVersion` 和 `kind`，其余内容原样写入文件，再将文件交给 API 服务器。API 服务器启动时，Kubernetes 会检查其他字段。在 K3s 和 RKE2 上，如果配置中没有 `anonymous` 部分，Zeatend 会添加 `anonymous: {enabled: false}`，保持匿名请求关闭。修改会在下次运行 `apply` 时生效。
+Zeatend 只检查 `apiVersion` 和 `kind`，其余内容原样写入文件，再将文件交给 API 服务器。API 服务器启动时，Kubernetes 会检查其他字段。如果配置中没有 `anonymous` 部分，Zeatend 会添加 `anonymous: {enabled: false}`，保持匿名请求关闭。修改会在下次运行 `apply` 时生效。
 
 Zeabur 开源版的[使用 Zeatend 安装](https://oss.zeabur.com/zh-CN/docs/zeabur/install/one-command/)会用 `zeabur-identityctl kube-config` 写入这一部分，让 API 服务器接受 Zeabur Identity 的登录。
 

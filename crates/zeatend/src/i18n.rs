@@ -238,8 +238,6 @@ pub(crate) struct Ready<'a> {
     /// The `server:` URL in the kubeconfig and the URL to put in its place, when the file names
     /// the server by an address only the server itself reaches.
     pub(crate) rewrite: Option<(&'a str, &'a str)>,
-    /// Whether `zeatend node add` adds nodes to the cluster.
-    pub(crate) add_nodes: bool,
 }
 
 /// A node that joined a cluster, for [`Messages::joined`].
@@ -662,10 +660,6 @@ mod tests {
             Finding::CryptNo {
                 path: "/var/lib/rancher",
             },
-            Finding::DockerFound {
-                found: vec!["docker.service".to_owned()],
-            },
-            Finding::ForwardDrop,
             Finding::InterfaceMissing {
                 interface: "eth1".to_owned(),
             },
@@ -728,12 +722,10 @@ mod tests {
             kubeconfig: "/k3s.yaml",
             host: Some("203.0.113.7"),
             rewrite: Some(("https://127.0.0.1:6443", "https://203.0.113.7:6443")),
-            add_nodes: true,
         };
-        let solo = Ready {
+        let no_address = Ready {
             host: None,
             rewrite: None,
-            add_nodes: false,
             ..k3s
         };
         for lang in Lang::ALL {
@@ -749,12 +741,9 @@ mod tests {
             ] {
                 assert!(text.contains(command), "{text}");
             }
-            let text = ready(&solo);
+            let text = ready(&no_address);
             assert!(text.contains("host.tlsSan"), "{text}");
-            assert!(
-                !text.contains("sed ") && !text.contains("node add"),
-                "{text}"
-            );
+            assert!(!text.contains("sed "), "{text}");
         }
     }
 }

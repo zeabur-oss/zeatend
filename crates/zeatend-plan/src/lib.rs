@@ -6,7 +6,6 @@ pub mod config;
 pub mod finding;
 pub mod join;
 pub mod k3s;
-pub mod kubesolo;
 pub mod longhorn;
 pub mod node_name;
 pub mod pins;
@@ -53,10 +52,9 @@ pub enum PlanError {
     /// The host's CPU architecture.
     #[error("there is no release for the {0} architecture; amd64 and arm64 are supported")]
     Arch(String),
-    /// Too little memory for K3s or RKE2.
+    /// Too little memory for the distribution.
     #[error(
-        "{} needs a host with at least {min} MiB of memory; this one has {have} MiB. For a host \
-         with less memory, set `distribution: kubesolo`",
+        "{} needs a host with at least {min} MiB of memory; this one has {have} MiB",
         .distribution.title()
     )]
     Memory {
@@ -84,9 +82,6 @@ pub enum PlanError {
         /// Why.
         reason: String,
     },
-    /// An admin kubeconfig that cannot be used.
-    #[error("kubeconfig: {0}")]
-    Kubeconfig(String),
     /// A bootstrap token was given to a node that joins as a server.
     #[error(
         "configuration: join token: a bootstrap token (<id>.<secret>) joins workers only; a server \
@@ -111,7 +106,8 @@ pub enum PlanError {
     #[error(
         "the cluster runs Kubernetes {running}, and the plan installs Kubernetes {planned}. \
          Kubernetes upgrades one minor version at a time \
-         (https://kubernetes.io/releases/version-skew-policy/): {how}"
+         (https://kubernetes.io/releases/version-skew-policy/): set version to a {title} release \
+         of Kubernetes {next} and apply, then remove it and apply again"
     )]
     SkipsMinor {
         /// What the API server runs.
@@ -120,8 +116,8 @@ pub enum PlanError {
         planned: String,
         /// The minor to apply first.
         next: String,
-        /// How to apply it.
-        how: String,
+        /// The distribution's name.
+        title: &'static str,
     },
     /// A worker would run a newer Kubernetes minor than the cluster's API server.
     #[error(

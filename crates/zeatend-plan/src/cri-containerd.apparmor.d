@@ -1,4 +1,4 @@
-# Written by zeatend: containerd's default profile with the stacked peer of containerd/containerd#14487, until the pinned K3s, RKE2 and KubeSolo ship that fix.
+# Written by zeatend: containerd's default profile with the stacked peer of containerd/containerd#14487, until the pinned K3s and RKE2 ship that fix.
 abi <abi/3.0>,
 #include <tunables/global>
 

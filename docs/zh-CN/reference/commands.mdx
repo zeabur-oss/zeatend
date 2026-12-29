@@ -35,7 +35,7 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 ## zeatend doctor
 
-检查服务器及其集群：主机检查、服务、API 服务器、安装记录、节点、kubelet 为系统预留的内存，以及 K3s 和 RKE2 服务器是否加密存储机密变量。每一行非 `ok` 的结果都会说明处理方法。参见[检查集群](../operations/maintain.mdx#检查集群)。
+检查服务器及其集群：主机检查、服务、API 服务器、安装记录、节点、kubelet 为系统预留的内存，以及 API 服务器是否加密存储机密变量。每一行非 `ok` 的结果都会说明处理方法。参见[检查集群](../operations/maintain.mdx#检查集群)。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -64,7 +64,7 @@ description: 各个 zeatend 命令的用途、选项和退出码。
 
 ## zeatend uninstall
 
-从当前服务器移除 K3s、RKE2 或 KubeSolo，以及 Zeatend 的文件。命令会显示要移除和保留的内容，并先询问确认。卷会保留，可以安全地重复运行。参见[卸载](../operations/uninstall.mdx)。
+从当前服务器移除 K3s 或 RKE2，以及 Zeatend 的文件。命令会显示要移除和保留的内容，并先询问确认。卷会保留，可以安全地重复运行。参见[卸载](../operations/uninstall.mdx)。
 
 | 选项 | 含义 |
 | --- | --- |

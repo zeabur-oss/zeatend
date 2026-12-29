@@ -1,6 +1,6 @@
 [package]
 name = "zeatend"
-description = "Zeabur Zeatend, a Kubernetes cluster manager for K3s, RKE2 and KubeSolo"
+description = "Zeabur Zeatend, a Kubernetes cluster manager for K3s and RKE2"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

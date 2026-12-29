@@ -1,6 +1,6 @@
 ---
 title: Install a cluster and Zeabur OSS
-description: Download Zeatend on a Linux server, install K3s, RKE2 or KubeSolo on its install screens, then install Zeabur OSS.
+description: Download Zeatend on a Linux server, install K3s or RKE2 on its install screens, then install Zeabur OSS.
 ---
 
 When you finish this page, a Linux server runs a Kubernetes cluster that Zeatend set up, and `zeatend doctor` reports it healthy. The last step links to the Zeabur OSS install.
@@ -33,16 +33,13 @@ The skill points the agent to these docs. If you use Zeabur OSS, add `zeabur-oss
 ## Before you begin
 
 - **A Linux server that boots with systemd**, on x86-64 or ARM64, with root access through `sudo`. See [Supported servers](../reference/hosts.mdx) for memory, disk and ports.
-- **Access to GitHub** from the server. Zeatend and the distributions download from GitHub. For KubeSolo, Zeatend also downloads `kubectl` from `dl.k8s.io`. If the server reaches them only through a proxy, follow [Install on a server without GitHub](without-github.mdx).
+- **Access to GitHub** from the server. Zeatend and the distributions download from GitHub. If the server reaches it only through a proxy, follow [Install on a server without GitHub](without-github.mdx).
 - **A choice of distribution:**
 
   | Distribution | Use it for | Memory |
   | --- | --- | --- |
   | K3s (the default) | One server, and workers or more servers that you add later | 1900 MiB or more |
   | RKE2 | Three or more servers, so the cluster keeps running when one goes down | More than K3s; `zeatend plan` warns when it is too low |
-  | KubeSolo | One small server that never takes another node | 1400 MiB or more |
-
-  KubeSolo enforces no network policies ([KubeSolo's CNI guide](https://github.com/portainer/kubesolo/blob/v1.3.0/docs/configuration/cni.md)), so Zeabur OSS can't isolate projects from each other on it. Choose K3s or RKE2 when projects must stay apart.
 
 <Steps>
 <Step>
@@ -88,13 +85,13 @@ The top line shows the four steps: 1 Server, 2 Access, 3 Review, 4 Install. The 
 
 The first screen is **Server**. Its top half shows this server's host name, system, CPUs, memory and addresses.
 
-Under **Which Kubernetes to install**, choose K3s, RKE2 or KubeSolo with the arrow keys. Each choice says when it fits. If you aren't sure, choose K3s.
+Under **Which Kubernetes to install**, choose K3s or RKE2 with the arrow keys. Each choice says when it fits. If you aren't sure, choose K3s.
 
 **Host checks** lists the result of each check. A check that needs attention says what to do and does not stop the install. If a check fails, Enter does not continue: fix what that line names, then run `sudo zeatend` again.
 
 Press Enter to continue.
 
-![The Server screen: the host's facts, the choice of K3s, RKE2 or KubeSolo, and the host checks](../screens/80x24/en-server.svg)
+![The Server screen: the host's facts, the choice of K3s or RKE2, and the host checks](../screens/80x24/en-server.svg)
 </Step>
 <Step>
 ### Enter the address
@@ -142,14 +139,14 @@ If the screen says "The install failed.", the last lines of the log give the cau
 sudo zeatend doctor
 ```
 
-`doctor` runs the host checks again, then checks the service, the API server, the install record, the nodes, the memory the kubelet keeps for the system and, on K3s and RKE2, that Secrets are stored encrypted. Each line that isn't `ok` names the command to run. It exits 0 when every check passes, 1 when one warns and 2 when one fails.
+`doctor` runs the host checks again, then checks the service, the API server, the install record, the nodes, the memory the kubelet keeps for the system and that Secrets are stored encrypted. Each line that isn't `ok` names the command to run. It exits 0 when every check passes, 1 when one warns and 2 when one fails.
 </Step>
 <Step>
 ### Install Zeabur OSS
 
 On K3s, follow [Install with Zeatend](https://oss.zeabur.com/docs/zeabur/install/one-command/) from **Let the cluster trust sign-in**. That step adds `apiServer.authenticationConfig` to `/etc/zeatend/config.yaml`, so the API server accepts sign-ins from Zeabur Identity, and runs `zeatend apply` again. Then one `helm install` installs Zeabur OSS.
 
-On RKE2 or KubeSolo, follow [Install Zeabur OSS in an existing cluster](https://oss.zeabur.com/docs/zeabur/install/existing-cluster/).
+On RKE2, follow [Install Zeabur OSS in an existing cluster](https://oss.zeabur.com/docs/zeabur/install/existing-cluster/).
 </Step>
 </Steps>
 

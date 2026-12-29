@@ -1,6 +1,6 @@
 # Contributing
 
-Zeatend is a Kubernetes cluster manager for K3s, RKE2 and KubeSolo over SSH, with a
+Zeatend is a Kubernetes cluster manager for K3s and RKE2 over SSH, with a
 terminal UI.
 
 ## Developer Certificate of Origin
@@ -22,7 +22,7 @@ message on `main` and follows the same form. Do not add an AI `Co-Authored-By` t
 
 Each job in `.github/workflows/ci.yml` runs `nix develop -c scripts/ci/<job>.sh`, so
 `nix develop -c scripts/ci/lint.sh` runs a job exactly as CI does. The jobs are `lint`, `test` and
-`cluster`. `cluster` installs K3s, RKE2 or KubeSolo on the host, so it runs on a fresh runner in the
+`cluster`. `cluster` installs K3s or RKE2 on the host, so it runs on a fresh runner in the
 merge queue; run it yourself only on a disposable VM.
 The dev shell installs a pre-commit hook that runs the format checks (`scripts/ci/lint.sh fmt`).
 Underneath:

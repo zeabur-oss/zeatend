@@ -5,15 +5,14 @@ use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
 use std::path::Path;
 
-use zeatend_plan::cluster::{Distribution, PortUse};
+use zeatend_plan::cluster::Distribution;
 use zeatend_plan::config::Role;
 use zeatend_plan::finding::{BusyPort, Check, Finding, Leftover};
-use zeatend_plan::kubesolo;
 use zeatend_plan::size::from_gib;
 
 use crate::dns::{self, Answer, ResolvConf};
 use crate::facts::{self, HostAddress};
-use crate::{cmd, random, systemd};
+use crate::{cmd, random};
 
 /// Whether a disk is encrypted, as far as the block devices tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,23 +34,17 @@ pub struct Options<'a> {
     pub require_encrypted_disk: bool,
     /// What this host runs.
     pub distribution: Distribution,
-    /// A server also listens on the API and join ports. `KubeSolo` is a server.
+    /// A server also listens on the API and join ports.
     pub role: Role,
     /// The interface the node uses, `network.interface`.
     pub interface: Option<&'a str>,
 }
 
 /// Where a node of `distribution` keeps secrets or data: the root file system, the data
-/// directory, and the configuration with its tokens and kubeconfigs.
-fn secret_paths(distribution: Distribution) -> Vec<&'static str> {
+/// directory, and the configuration with its tokens and kubeconfig.
+const fn secret_paths(distribution: Distribution) -> [&'static str; 3] {
     let layout = distribution.layout();
-    let mut paths = vec!["/", layout.data_dir, layout.config_dir];
-    paths.extend(
-        layout
-            .kubeconfig
-            .and_then(|f| Path::new(f).parent()?.to_str()),
-    );
-    paths
+    ["/", layout.data_dir, layout.config_dir]
 }
 
 /// Files left by Kubernetes distributions, and the id of the distribution that owns each, which
@@ -65,16 +58,8 @@ const OTHERS: [(&str, &str, Option<&str>); 10] = [
     ("/snap/bin/microk8s", "MicroK8s", None),
     ("/usr/local/bin/rke2", "RKE2", Some("rke2")),
     ("/etc/rancher/rke2", "RKE2", Some("rke2")),
-    (
-        Distribution::KubeSolo.layout().binary,
-        "KubeSolo",
-        Some("kubesolo"),
-    ),
-    (
-        Distribution::KubeSolo.layout().data_dir,
-        "KubeSolo",
-        Some("kubesolo"),
-    ),
+    ("/usr/local/bin/kubesolo", "KubeSolo", None),
+    ("/var/lib/kubesolo", "KubeSolo", None),
 ];
 const DISK_NEEDED_GIB: u64 = 10;
 const DISK_ROOMY_GIB: u64 = 30;
@@ -90,9 +75,6 @@ pub async fn run(options: Options<'_>) -> Vec<Check> {
         crash_kernel(),
         other_distributions(options.distribution),
     ];
-    if options.distribution == Distribution::KubeSolo {
-        checks.push(docker().await);
-    }
     if !options.cluster_running {
         checks.push(ports(options.distribution, options.role));
     }
@@ -195,44 +177,6 @@ fn other_distributions(distribution: Distribution) -> Check {
         Finding::OthersFound { found }
     }
     .into()
-}
-
-/// Where Docker's binary and socket are. Docker sets the iptables FORWARD policy to DROP, so
-/// Pods of `KubeSolo` cannot reach the internet.
-const DOCKER_PATHS: [&str; 5] = [
-    "/usr/bin/docker",
-    "/usr/local/bin/docker",
-    "/snap/bin/docker",
-    "/run/docker.sock",
-    "/var/run/docker.sock",
-];
-const DOCKER_UNITS: [&str; 2] = ["docker.service", "docker.socket"];
-
-async fn docker() -> Check {
-    let mut found: Vec<String> = DOCKER_PATHS
-        .iter()
-        .filter(|path| Path::new(path).exists())
-        .map(|&path| path.to_owned())
-        .collect();
-    for unit in DOCKER_UNITS {
-        if systemd::is_active(unit).await {
-            found.push(unit.to_owned());
-        }
-    }
-    let iptables = cmd::run("iptables", &["-S", "FORWARD"], None)
-        .await
-        .unwrap_or_default();
-    docker_check(found, &iptables).into()
-}
-
-fn docker_check(found: Vec<String>, iptables: &str) -> Finding {
-    if !found.is_empty() {
-        Finding::DockerFound { found }
-    } else if iptables.lines().any(|l| l.trim() == "-P FORWARD DROP") {
-        Finding::ForwardDrop
-    } else {
-        Finding::DockerNone
-    }
 }
 
 /// The programs that print the host's IPv4 and IPv6 rules.
@@ -404,18 +348,8 @@ fn interface_check(interface: &str, exists: bool, addresses: &[HostAddress]) -> 
     }
 }
 
-/// The TCP ports a node needs free.
-#[must_use]
-fn needed_ports(distribution: Distribution, role: Role) -> Vec<(u16, PortUse)> {
-    distribution
-        .rancher()
-        .map_or_else(kubesolo::ports, |rancher| {
-            rancher.node_ports(role == Role::Server)
-        })
-}
-
 fn ports(distribution: Distribution, role: Role) -> Check {
-    let ports = needed_ports(distribution, role);
+    let ports = distribution.node_ports(role == Role::Server);
     let busy: Vec<BusyPort> = ports
         .iter()
         .filter(|(port, _)| TcpListener::bind(("0.0.0.0", *port)).is_err())
@@ -713,22 +647,6 @@ mod tests {
     }
 
     #[test]
-    fn docker_or_a_dropping_forward_policy_stops_the_install() {
-        let docker = || vec!["/usr/bin/docker".to_owned()];
-        let found = Finding::DockerFound { found: docker() };
-        let policy = "-P FORWARD ACCEPT\n";
-        let drop = "-P FORWARD DROP\n-A FORWARD -j DOCKER-USER\n";
-        assert_eq!(docker_check(vec![], policy), Finding::DockerNone);
-        assert_eq!(docker_check(vec![], ""), Finding::DockerNone);
-        assert_eq!(docker_check(docker(), policy), found);
-        assert_eq!(docker_check(vec![], drop), Finding::ForwardDrop);
-        assert_eq!(docker_check(docker(), drop), found);
-        assert_eq!(found.status(), Status::Fail);
-        assert_eq!(Finding::ForwardDrop.status(), Status::Fail);
-        assert_eq!(Finding::DockerNone.status(), Status::Pass);
-    }
-
-    #[test]
     fn parsing() {
         assert_eq!(effective_uid("Name:\tx\nUid:\t1000\t0\t0\t0\n"), Some(0));
         assert_eq!(effective_uid("Uid:\t0\t1000\t1000\t1000\n"), Some(1000));
@@ -749,8 +667,9 @@ mod tests {
             .status(),
             Status::Warn
         );
-        let ports = |distribution, role| -> Vec<u16> {
-            needed_ports(distribution, role)
+        let ports = |distribution: Distribution, role| -> Vec<u16> {
+            distribution
+                .node_ports(role == Role::Server)
                 .iter()
                 .map(|(p, _)| *p)
                 .collect()
@@ -763,10 +682,6 @@ mod tests {
         assert_eq!(
             ports(Distribution::K3s, Role::Server),
             [80, 443, 6443, 10250]
-        );
-        assert_eq!(
-            ports(Distribution::KubeSolo, Role::Server),
-            [80, 443, 6443, 10250, 10443]
         );
     }
 
@@ -849,10 +764,6 @@ mod tests {
         assert_eq!(
             secret_paths(Distribution::Rke2),
             ["/", "/var/lib/rancher/rke2", "/etc/rancher/rke2"]
-        );
-        assert_eq!(
-            secret_paths(Distribution::KubeSolo),
-            ["/", "/var/lib/kubesolo", "/etc/kubesolo", "/etc/zeatend"]
         );
         assert_eq!(existing_ancestor("/no/such/dir/here"), "/");
     }

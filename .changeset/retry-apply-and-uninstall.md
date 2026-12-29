@@ -12,6 +12,6 @@ After an interrupted upgrade, Zeatend checks the installed binary's version. Run
 
 A reviewed plan still applies after a planned removal has finished. Zeatend checks that the file is gone. Requests to update Canal have a ten-second timeout. Run `apply` again to finish the update.
 
-When no distribution remains, `uninstall` names the shared paths it keeps. It recognizes KubeSolo's bridge network from its configuration. Before stopping KubeSolo it checks for mounts outside the runtime paths. It removes only routes that the network plugin made or whose interface is gone, and lists the routes it keeps.
+When no distribution remains, `uninstall` names the shared paths it keeps. It removes only routes that the network plugin made or whose interface is gone, and lists the routes it keeps.
 
-On IPv6-only RKE2 nodes the join plan shows the `::1 localhost` entry to add. Help and the guides explain that Zeatend applies CIS hardening to K3s and RKE2 only.
+On IPv6-only RKE2 nodes the join plan shows the `::1 localhost` entry to add.

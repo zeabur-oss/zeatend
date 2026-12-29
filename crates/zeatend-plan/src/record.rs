@@ -22,7 +22,7 @@ pub struct Record {
     pub zeatend_version: String,
     /// The distribution's id, such as `k3s`.
     pub distribution: Option<String>,
-    /// The K3s, RKE2 or `KubeSolo` release.
+    /// The K3s or RKE2 release.
     pub version: Option<String>,
 }
 
@@ -75,11 +75,11 @@ pub fn check_zeatend_version(recorded: &str) -> Result<(), PlanError> {
 pub struct Changes {
     /// The tool that wrote the record, such as `zeatend 0.1.0`.
     pub written_by: String,
-    /// The K3s, RKE2 or `KubeSolo` release, when it changes.
+    /// The K3s or RKE2 release, when it changes.
     pub version: Option<VersionChange>,
     /// Host files whose content changes; `apply` fills it.
     pub host_files: Vec<String>,
-    /// `apply` restarts K3s, RKE2 or `KubeSolo`.
+    /// `apply` restarts K3s or RKE2.
     pub restart: bool,
 }
 

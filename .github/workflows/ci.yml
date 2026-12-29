@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distribution: [k3s, rke2, kubesolo]
+        distribution: [k3s, rke2]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:

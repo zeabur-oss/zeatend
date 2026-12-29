@@ -128,17 +128,6 @@ pub fn k3s_install_script_url(version: &str) -> String {
     )
 }
 
-/// A file of a GitHub release and its SHA-256.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Asset {
-    /// The file name.
-    pub file: String,
-    /// The download URL.
-    pub url: String,
-    /// The expected SHA-256.
-    pub sha256: &'static str,
-}
-
 /// A file of one architecture and its SHA-256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchFiles {
@@ -157,78 +146,5 @@ impl ArchFiles {
             b"arm64" => Some(self.arm64),
             _ => None,
         }
-    }
-}
-
-/// A `KubeSolo` release.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KubeSolo {
-    /// `v1.3.2`.
-    pub version: &'static str,
-    /// The Kubernetes minor it ships.
-    pub kubernetes: &'static str,
-    /// The offline archive, which carries the images `KubeSolo` runs (pause, `CoreDNS`,
-    /// local-path-provisioner). The online one pulls them by tag.
-    pub offline: ArchFiles,
-}
-
-/// The `KubeSolo` release zeatend installs.
-pub const KUBESOLO: KubeSolo = KubeSolo {
-    version: "v1.3.2",
-    kubernetes: "1.36",
-    offline: ArchFiles {
-        amd64: "dd36ff642af6228a1d98c839da97cf9a93399e187c2cc25559fe8e258f65904e",
-        arm64: "5888f0e53a280a9b4ec50b2db32ff74203c22da33a34fe36466b3b8a0252a9a6",
-    },
-};
-
-impl KubeSolo {
-    /// The offline archive of an architecture.
-    #[must_use]
-    pub fn archive(&self, arch: &str) -> Option<Asset> {
-        let sha256 = self.offline.get(arch)?;
-        let file = format!("kubesolo-{}-linux-{arch}-offline.tar.gz", self.version);
-        Some(Asset {
-            url: format!(
-                "https://github.com/portainer/kubesolo/releases/download/{}/{file}",
-                self.version
-            ),
-            file,
-            sha256,
-        })
-    }
-}
-
-/// kubectl of the Kubernetes release `KubeSolo` ships; `KubeSolo` has none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Kubectl {
-    /// `v1.36.6`.
-    pub version: &'static str,
-    /// SHA-256 of the binary.
-    pub binary: ArchFiles,
-}
-
-/// The kubectl zeatend uses with `KubeSolo`.
-pub const KUBECTL: Kubectl = Kubectl {
-    version: "v1.36.6",
-    binary: ArchFiles {
-        amd64: "29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634",
-        arm64: "35507ef408c3d38849e5d3203e18f8e861db822aa664101a9ced0869edd06046",
-    },
-};
-
-impl Kubectl {
-    /// The binary of an architecture.
-    #[must_use]
-    pub fn binary(&self, arch: &str) -> Option<Asset> {
-        let sha256 = self.binary.get(arch)?;
-        Some(Asset {
-            url: format!(
-                "https://dl.k8s.io/release/{}/bin/linux/{arch}/kubectl",
-                self.version
-            ),
-            file: "kubectl".to_owned(),
-            sha256,
-        })
     }
 }
