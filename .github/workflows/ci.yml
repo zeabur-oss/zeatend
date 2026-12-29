@@ -91,6 +91,17 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y "${packages[@]}"
           sudo rm -f /run/docker.sock /var/run/docker.sock
           sudo iptables -P FORWARD ACCEPT
+      # Some runners send api.github.com through a proxy on 127.0.0.2:443. A cluster that publishes
+      # 443 takes that address over, so the host check refuses the runner. Name lookups go to the next
+      # server in /etc/resolv.conf when the proxy's resolver stops.
+      # https://github.com/actions/runner-images/issues/15583
+      - name: Stop the runner's outbound proxy
+        run: |
+          sudo pkill -e -f '^/opt/hca/(outbound-proxy|dns-resolver) ' || echo "This runner has no outbound proxy."
+          sleep 5
+          listening=$(sudo ss -Hltnp 'sport = :443')
+          if [ -n "$listening" ]; then echo "::error::Port 443 is still in use: $listening"; exit 1; fi
+          curl -sS -o /dev/null --retry 3 --retry-all-errors https://api.github.com/zen
       - name: Run cluster tests
         run: nix develop -c scripts/ci/cluster.sh ${{ matrix.distribution }}
 
