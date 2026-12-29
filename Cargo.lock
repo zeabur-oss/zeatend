@@ -2445,7 +2445,7 @@ dependencies = [
 
 [[package]]
 name = "zeatend"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2468,7 +2468,7 @@ dependencies = [
 
 [[package]]
 name = "zeatend-host"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2489,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "zeatend-plan"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "k8s-openapi",
  "semver",

@@ -2,6 +2,52 @@
 
 All notable changes to Zeabur Zeatend. Versions follow [Semantic Versioning](https://semver.org/); each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.0 (2026-12-29)
+
+### Breaking Changes
+
+#### Zeatend no longer installs KubeSolo
+
+Zeatend now installs, upgrades, checks and removes K3s and RKE2 only. `distribution: kubesolo` is an error.
+
+A KubeSolo cluster that Zeatend set up keeps running. To upgrade or uninstall it, use Zeatend 0.2.1. To set up a new KubeSolo cluster, use [KubeSolo's own installer](https://github.com/portainer/kubesolo).
+
+K3s and RKE2 hosts need no manual step. On Ubuntu 26.04 and other hosts where Zeatend installed an AppArmor profile, the next `apply` updates the profile and restarts K3s or RKE2 once.
+
+### Features
+
+#### Refuse new externalIPs on Services
+
+A Service with `externalIPs` can take traffic meant for another address. K3s and RKE2 servers now refuse new ones, through Kubernetes' own `DenyServiceExternalIPs`. Existing `externalIPs` keep working. Use an Ingress or a Service of type LoadBalancer instead.
+
+On an existing server, run `apply` once to turn it on. The plan lists the change to `config.yaml`, and the service restarts.
+
+### Fixes
+
+#### The docs show how to restore K3s to a new server
+
+"Back up" now has the steps to restore K3s on SQLite to a new server: put the datastore and the token in place first, then run `zeatend apply`.
+
+#### Configuration errors no longer quote the file
+
+An error in a configuration file names the line, the column and the cause, without an excerpt, so you can share it. Zeatend also passes proxy settings to the install unit in a file that only root can read.
+
+The JSON plan excludes registry passwords from file digests for K3s and RKE2. `apply` reads the current password from the host.
+
+#### Check node readiness and volume locations again on retry
+
+On the first K3s or RKE2 server, `apply` checks that the node is Ready even when the service already runs. The readiness timeout also covers a stalled check.
+
+Before stopping a node, `uninstall` checks both the original and temporary volume folders for mounts, lookup errors and conflicts left by an interrupted uninstall.
+
+After an interrupted upgrade, Zeatend checks the installed binary's version. Run `apply` with that version to finish the upgrade and update the record. Zeatend extracts RKE2 again if its server or agent unit is missing.
+
+A reviewed plan still applies after a planned removal has finished. Zeatend checks that the file is gone. Requests to update Canal have a ten-second timeout. Run `apply` again to finish the update.
+
+When no distribution remains, `uninstall` names the shared paths it keeps. It removes only routes that the network plugin made or whose interface is gone, and lists the routes it keeps.
+
+On IPv6-only RKE2 nodes the join plan shows the `::1 localhost` entry to add.
+
 ## 0.2.1 (2026-12-21)
 
 ### Features
