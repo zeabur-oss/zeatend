@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::cluster::{Distribution, PortUse, Rancher};
+use crate::cluster::{Distribution, PortUse};
 use crate::longhorn::Need;
 use crate::size::serialize_us_as_ms;
 use crate::tuning::{GoMemory, MemoryPreset, serialize_preset_in_bytes};
@@ -43,9 +43,7 @@ pub enum Topic {
     DiskSpace,
     /// Secrets and data are on encrypted disks.
     DiskEncryption,
-    /// No Docker, and the FORWARD policy lets Pods out.
-    Docker,
-    /// The service of K3s, RKE2 or `KubeSolo` runs.
+    /// The service of K3s or RKE2 runs.
     Service,
     /// The Kubernetes API answers.
     Api,
@@ -243,18 +241,6 @@ pub enum Finding {
         /// The path.
         path: &'static str,
     },
-    /// No Docker, and the FORWARD policy is not DROP.
-    #[serde(rename = "docker.none")]
-    DockerNone,
-    /// Docker is on the host.
-    #[serde(rename = "docker.found")]
-    DockerFound {
-        /// Its paths and active units.
-        found: Vec<String>,
-    },
-    /// The iptables FORWARD policy is DROP.
-    #[serde(rename = "docker.forwardDrop")]
-    ForwardDrop,
     /// The interface of `network.interface` has the addresses the node registers with.
     #[serde(rename = "interface.ok")]
     InterfaceOk {
@@ -353,7 +339,7 @@ pub enum Finding {
     /// No comparable inventory on this server.
     #[serde(rename = "worker.capacityUnknown")]
     WorkerCapacityUnknown,
-    /// K3s, RKE2 and `KubeSolo` are not installed.
+    /// K3s and RKE2 are not installed.
     #[serde(rename = "service.none")]
     NotInstalled,
     /// A download of the release answers.
@@ -535,7 +521,7 @@ pub enum Finding {
     #[serde(rename = "secrets.plain")]
     SecretsPlain {
         /// The distribution.
-        distribution: Rancher,
+        distribution: Distribution,
     },
     /// The host has less memory than the distribution needs.
     #[serde(rename = "memory.low")]
@@ -552,7 +538,7 @@ pub enum Finding {
     #[serde(rename = "cluster.unsupported")]
     ReleaseUnpinned {
         /// K3s or RKE2.
-        distribution: Rancher,
+        distribution: Distribution,
         /// The release tag.
         version: String,
     },
@@ -601,7 +587,7 @@ pub enum Finding {
     #[serde(rename = "join.ports")]
     JoinPorts {
         /// K3s or RKE2.
-        distribution: Rancher,
+        distribution: Distribution,
     },
     /// The UDP port between the nodes cannot be checked.
     #[serde(rename = "join.udp")]
@@ -656,7 +642,6 @@ impl Finding {
             | Self::CryptRequiredUnknown { .. }
             | Self::CryptNo { .. }
             | Self::CryptUnknown { .. } => Topic::DiskEncryption,
-            Self::DockerNone | Self::DockerFound { .. } | Self::ForwardDrop => Topic::Docker,
             Self::NotInstalled
             | Self::ServiceEnvironmentReplaced { .. }
             | Self::ServiceDisabled { .. }
@@ -725,7 +710,6 @@ impl Finding {
             | Self::PortsFree { .. }
             | Self::DiskOk { .. }
             | Self::CryptYes { .. }
-            | Self::DockerNone
             | Self::ServiceRunning { .. }
             | Self::ApiReady
             | Self::RecordOk { .. }
@@ -784,8 +768,6 @@ impl Finding {
             | Self::DiskLow { .. }
             | Self::CryptRequiredPlain { .. }
             | Self::CryptRequiredUnknown { .. }
-            | Self::DockerFound { .. }
-            | Self::ForwardDrop
             | Self::NotInstalled
             | Self::DownloadsNo { .. }
             | Self::ServiceStopped { .. }

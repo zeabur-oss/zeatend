@@ -58,7 +58,6 @@ fn host() -> Host {
         memory_mib: 8 * 1024,
         addresses: vec!["10.0.0.5".to_owned()],
         checks: vec![
-            (Distribution::KubeSolo, checks.clone()),
             (Distribution::K3s, checks.clone()),
             (Distribution::Rke2, checks),
         ],
@@ -121,7 +120,6 @@ fn install_lines(lang: Lang, done: bool) -> Vec<Event> {
                     kubeconfig: "/etc/rancher/k3s/k3s.yaml",
                     host: Some("k8s.example.com"),
                     rewrite: Some(("https://127.0.0.1:6443", "https://k8s.example.com:6443")),
-                    add_nodes: true,
                 }),
             },
             Event::Done,
@@ -298,10 +296,10 @@ fn the_screens_go_back_and_check_what_was_typed() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.screen, Screen::Server);
-    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Down);
     assert_eq!(
         app.choices.as_ref().unwrap().distribution,
-        Distribution::KubeSolo
+        Distribution::Rke2
     );
 }
 
@@ -350,7 +348,6 @@ fn another_distribution_drops_the_components_it_does_not_package() {
     let mut choices = Choices::new(host(), config, "/etc/zeatend/config.yaml".to_owned(), true);
     for (distribution, disable) in [
         (Distribution::Rke2, vec![Component::Traefik]),
-        (Distribution::KubeSolo, vec![]),
         (
             Distribution::K3s,
             vec![Component::Traefik, Component::LocalStorage],

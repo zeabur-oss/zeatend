@@ -11,7 +11,7 @@ use zeatend_plan::steps::Step;
 use super::{Joined, Key, Messages, Ready, Screen, Screens, gib, zh_list};
 
 pub(super) const MESSAGES: Messages = Messages {
-    about: "使用一个配置文件在这台 Linux 主机上安装 K3s、RKE2 或 KubeSolo。Zeatend 只对 K3s 和 RKE2 做 CIS 加固。如果配置文件包含 join 段，主机会加入已有的 K3s 或 RKE2 集群。在终端里直接运行 zeatend 即可打开安装界面。",
+    about: "使用一个配置文件在这台 Linux 主机上安装 K3s 或 RKE2，并做 CIS 加固。如果配置文件包含 join 段，主机会加入已有的 K3s 或 RKE2 集群。在终端里直接运行 zeatend 即可打开安装界面。",
     localhost_fix: "请在 /etc/hosts 中添加 `::1 localhost`。",
     checking_host: "正在检查主机",
     apply_stops: "apply 会在这些检查处停止，请先修复失败的项目。",
@@ -74,7 +74,6 @@ const SCREENS: Screens = Screens {
     no_address: "无",
     distribution_title: "选择要安装的 Kubernetes",
     distribution_about: |distribution| match distribution {
-        Distribution::KubeSolo => "单节点，资源占用最少，无法加入工作节点。",
         Distribution::K3s => "轻量，参照 RKE2 的 CIS 配置加固，以后可加入工作节点。",
         Distribution::Rke2 => "使用 RKE2 的 CIS 配置，适合三台服务器组成的控制平面。",
     },
@@ -191,9 +190,7 @@ const fn step(step: Step) -> &'static str {
         Step::WaitReady => "正在等待节点就绪",
         Step::WaitRemoved => "正在等待已关闭的组件移除完毕",
         Step::ProtectCertificates => "正在将证书设为仅 root 可读",
-        Step::WaitAddons => "正在等待 CoreDNS 和 local-path 存储启动",
         Step::WriteRecord => "正在写入安装记录",
-        Step::WriteKubeconfig => "正在写入 kubeconfig",
     }
 }
 
@@ -216,11 +213,9 @@ fn ready(r: &Ready<'_>) -> String {
              host.tlsSan。",
         );
     }
-    if r.add_nodes {
-        text.push_str(
-            "\n\n如需加入节点，请在此服务器上运行 `sudo zeatend node add`，它会输出需要在新主机上运行的命令。",
-        );
-    }
+    text.push_str(
+        "\n\n如需加入节点，请在此服务器上运行 `sudo zeatend node add`，它会输出需要在新主机上运行的命令。",
+    );
     text
 }
 
@@ -272,7 +267,6 @@ const fn topic(topic: Topic) -> &'static str {
         Topic::Ports => "端口",
         Topic::DiskSpace => "磁盘空间",
         Topic::DiskEncryption => "磁盘加密",
-        Topic::Docker => "Docker",
         Topic::Service => "服务",
         Topic::Api => "Kubernetes API",
         Topic::InstallRecord => "安装记录",
@@ -397,15 +391,6 @@ fn finding(finding: &Finding) -> String {
              套餐无法事后加密磁盘，如需存放敏感数据，请选择服务商会加密磁盘的套餐。"
         ),
         Finding::CryptUnknown { path } => format!("无法判断 {path} 是否加密"),
-        Finding::DockerNone => "没有 Docker，iptables 的 FORWARD 策略也不是 DROP".to_owned(),
-        Finding::DockerFound { found } => format!(
-            "此主机上有 Docker（{}）。Docker 会将 iptables 的 FORWARD 策略设为 DROP，导致 Pod \
-             无法访问互联网。请先停止并卸载 Docker。",
-            found.join("、")
-        ),
-        Finding::ForwardDrop => "iptables 的 FORWARD 策略是 DROP，Pod 无法访问互联网。请找出设置此\
-                                 策略的程序（例如 Docker、ufw）并修改。"
-            .to_owned(),
         Finding::InterfaceOk {
             interface,
             addresses,
@@ -455,7 +440,7 @@ fn finding(finding: &Finding) -> String {
         Finding::WorkerCapacity { cpu_millis, memory_bytes } => format!("自 node add 以来，集群可分配的 CPU 变化为 {cpu_millis:+}m，内存变化为 {}。", super::memory_change(*memory_bytes)),
         Finding::WorkerCapacityUnknown => "无法比较容量。请在添加下一个节点前，回到生成加入配置的服务器执行。".to_owned(),
         Finding::NotInstalled => {
-            "此主机未安装 K3s、RKE2 或 KubeSolo，请用 `sudo zeatend apply` 安装".to_owned()
+            "此主机未安装 K3s 或 RKE2，请用 `sudo zeatend apply` 安装".to_owned()
         }
         Finding::DownloadsOk { url } => format!("{url} 可以连接"),
         Finding::DownloadsNo { url, reason } => format!(
@@ -512,7 +497,7 @@ fn finding(finding: &Finding) -> String {
         Finding::ReservesLow {
             nodes,
             needed_bytes,
-            distribution,
+            ..
         } => {
             let kept: Vec<String> = nodes
                 .iter()
@@ -521,10 +506,9 @@ fn finding(finding: &Finding) -> String {
             format!(
                 "Pod 无法使用的内存：{}，少于系统空闲时需要的 {} MiB，Pod \
                  可能占用系统和 kubelet 需要的内存（未设置 system-reserved 或 \
-                 kube-reserved）。{}。",
+                 kube-reserved）。请在这些节点上运行 `sudo zeatend apply` 完成设置。",
                 kept.join("、"),
-                to_mib(*needed_bytes),
-                reserves_fix(*distribution)
+                to_mib(*needed_bytes)
             )
         }
         Finding::ReservesUnknown { name } => {
@@ -556,7 +540,7 @@ fn finding(finding: &Finding) -> String {
         }
         Finding::SecretsPlain { distribution } => format!(
             "API 服务器以未加密形式存储 Secret，用 `sudo {} secrets-encrypt status` 查看状态",
-            distribution.distribution().id()
+            distribution.id()
         ),
         Finding::LonghornReady => {
             "此节点已具备 Longhorn 需要的 iSCSI initiator、NFS 客户端、内核模块和 iscsid".to_owned()
@@ -586,16 +570,6 @@ const fn all(names: &[String]) -> &'static str {
     if names.len() == 1 { "" } else { "都" }
 }
 
-/// How to set the kubelet's reserves on the nodes of `distribution`.
-const fn reserves_fix(distribution: Distribution) -> &'static str {
-    match distribution {
-        Distribution::KubeSolo => "zeatend 目前还无法为 KubeSolo 设置（zeabur-oss/zeatend#4）",
-        Distribution::K3s | Distribution::Rke2 => {
-            "请在这些节点上运行 `sudo zeatend apply` 完成设置"
-        }
-    }
-}
-
 const fn port_use(port_use: PortUse) -> &'static str {
     match port_use {
         PortUse::KubernetesApi => "Kubernetes API",
@@ -610,11 +584,6 @@ const fn port_use(port_use: PortUse) -> &'static str {
         PortUse::ServiceLbHttps => {
             "HTTPS ingress，ServiceLB 在每个节点上为 LoadBalancer Service 占用此端口"
         }
-        PortUse::KubeSoloHttp => "HTTP ingress，KubeSolo 将此主机的地址分配给 LoadBalancer Service",
-        PortUse::KubeSoloHttps => {
-            "HTTPS ingress，KubeSolo 将此主机的地址分配给 LoadBalancer Service"
-        }
-        PortUse::KubeSoloWebhook => "KubeSolo 分配节点的 webhook",
         PortUse::FlannelVxlan => "flannel VXLAN",
         PortUse::CanalVxlan => "Canal VXLAN",
     }

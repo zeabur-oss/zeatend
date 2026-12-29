@@ -10,7 +10,7 @@
 
 # Zeatend
 
-Zeatend 是管理 Kubernetes 集群的工具，思路和 [k3sup](https://github.com/alexellis/k3sup) 相近。它通过 SSH 在主机上安装和管理 K3s、RKE2 和 KubeSolo 集群，并提供终端界面。
+Zeatend 是管理 Kubernetes 集群的工具，思路和 [k3sup](https://github.com/alexellis/k3sup) 相近。它通过 SSH 在主机上安装和管理 K3s 和 RKE2 集群，并提供终端界面。
 
 Zeatend 属于 Zeabur 的开源项目，目前还处在早期开发阶段。
 
@@ -28,12 +28,12 @@ npx skills add zeabur-oss/zeatend
 
 ### 需要的主机
 
-- 一台用 systemd 启动的 Linux 主机，处理器为 x86-64（amd64）或 ARM64（arm64）。K3s、RKE2 和 KubeSolo 都作为 systemd 服务运行，所以主机没有 systemd 时，`zeatend apply` 不会开始安装。
+- 一台用 systemd 启动的 Linux 主机，处理器为 x86-64（amd64）或 ARM64（arm64）。K3s 和 RKE2 都作为 systemd 服务运行，所以主机没有 systemd 时，`zeatend apply` 不会开始安装。
 - 能用 `sudo` 获得 root 权限。
-- 内存：K3s 至少 1900 MiB，2 GiB 的主机就够；KubeSolo 至少 1400 MiB；RKE2 需要更多。内存不够时，主机检查会给出提醒。
+- 内存：K3s 至少 1900 MiB，2 GiB 的主机就够；RKE2 需要更多。内存不够时，主机检查会给出提醒。
 - 磁盘：集群数据所在的文件系统至少要有 10 GiB 可用空间，建议 30 GiB 以上。
-- 网络：主机要能访问 GitHub，下载 K3s、RKE2 或 KubeSolo。
-- Kubernetes 需要的端口没有被占用。KubeSolo 的主机上不能有 Docker。
+- 网络：主机要能访问 GitHub，下载 K3s 或 RKE2。
+- Kubernetes 需要的端口没有被占用。
 
 主机检查还会看时间是否同步、swap 是否关闭，以及之前安装的 Kubernetes 有没有留下文件。
 
@@ -59,7 +59,7 @@ curl -fsSLO "https://github.com/zeabur-oss/zeatend/releases/download/$version/ze
 用安装界面或命令，二选一：
 
 - 运行 `sudo zeatend`，按界面选择发行版，填写地址和节点名称，确认安装计划后开始安装。
-- 先运行 `sudo zeatend plan` 查看要安装的内容和主机检查，再运行 `sudo zeatend apply` 安装。没有 `/etc/zeatend/config.yaml` 时，zeatend 会用默认值安装 K3s；要改用 RKE2 或 KubeSolo，先写好配置文件，写法见下面的“使用方法”。
+- 先运行 `sudo zeatend plan` 查看要安装的内容和主机检查，再运行 `sudo zeatend apply` 安装。没有 `/etc/zeatend/config.yaml` 时，zeatend 会用默认值安装 K3s；要改用 RKE2，先写好配置文件，写法见下面的“使用方法”。
 
 ```sh
 sudo zeatend plan
@@ -91,23 +91,21 @@ K3s v1.37.4+k3s1 已经在 vps-1 上运行。
 
 目前 `zeatend` 需要以 root 身份，在它要安装的那台 Linux 主机上运行。不带命令运行 `sudo zeatend`，会打开安装界面，可以选择英文、繁体中文或简体中文：
 
-<img alt="简体中文的服务器界面：主机信息、K3s、RKE2 或 KubeSolo 的选项，以及主机检查。" src="docs/screens/80x24/zh_CN-server.svg" width="744">
+<img alt="简体中文的服务器界面：主机信息、K3s 或 RKE2 的选项，以及主机检查。" src="docs/screens/80x24/zh_CN-server.svg" width="744">
 
 界面会显示主机信息和检查结果，让你选择发行版，填写 API 服务器的地址、DNS 名称和节点名称，最后显示安装计划。你的选择会写入 `/etc/zeatend/config.yaml`，安装过程和 `zeatend apply` 一样。所有界面在 80x24 和 120x36 下的样子都在 [docs/screens](docs/screens)。语言和主机检查一样取自区域设置，按 F2 可以切换。Linux 控制台这类不能显示中文的终端，会改用英文和 ASCII 边框。
 
-不打开界面时，`zeatend` 读取一个配置文件（默认是 `/etc/zeatend/config.yaml`），安装 K3s、RKE2 或 KubeSolo。Zeatend 只对 K3s 和 RKE2 做 CIS 加固。
+不打开界面时，`zeatend` 读取一个配置文件（默认是 `/etc/zeatend/config.yaml`），安装 K3s 或 RKE2，并做 CIS 加固。
 
 ```yaml
-distribution: k3s # k3s（默认）、rke2 或 kubesolo
+distribution: k3s # k3s（默认）或 rke2
 host:
   tlsSan: [k8s.example.com]
 ```
 
-K3s（`v1.37.4+k3s1`）和 RKE2（`v1.37.4+rke2r1`）安装 Kubernetes 1.37。KubeSolo 还没有 1.37 版，所以 KubeSolo `v1.3.2` 安装的是 Kubernetes 1.36.6。
+K3s（`v1.37.4+k3s1`）和 RKE2（`v1.37.4+rke2r1`）安装 Kubernetes 1.37。
 
-K3s 和 RKE2 按上游的默认设置，部署自带的组件，例如 Traefik。要改用自己安装的版本，就用 `disable` 关闭，例如 `disable: [traefik, metrics-server]`。`local-storage` 会关闭 K3s 的 local-path 存储类。KubeSolo 没有这些组件。
-
-KubeSolo 内置的 bridge 网络不执行网络策略（见 [KubeSolo 的 CNI 说明](https://github.com/portainer/kubesolo/blob/v1.3.0/docs/configuration/cni.md)），所以 Zeabur 开源版在 KubeSolo 上无法隔离项目：每个项目的服务都能连接其他项目。项目之间需要隔离时，请安装 K3s 或 RKE2。
+K3s 和 RKE2 按上游的默认设置，部署自带的组件，例如 Traefik。要改用自己安装的版本，就用 `disable` 关闭，例如 `disable: [traefik, metrics-server]`。`local-storage` 会关闭 K3s 的 local-path 存储类。
 
 `storage: {longhorn: true}` 会为主机准备好 Longhorn 需要的环境，Zeabur Catalog 会在多节点集群上安装 Longhorn：`apply` 用 apt 或 dnf 安装 iSCSI initiator 和 NFS 客户端，设置开机时加载 `iscsi_tcp` 和 `dm_crypt`，启动 `iscsid`，并让 multipathd 避开 Longhorn 的磁盘。节点缺少其中任何一项时，`zeatend doctor` 会报告；`zeatend node add` 会让新节点沿用同样的设置。
 
@@ -127,11 +125,11 @@ apiServer:
           groups: {claim: groups, prefix: "zeabur:"}
 ```
 
-在服务器节点上，zeatend 会把它写成文件交给 API 服务器。字段由 Kubernetes 在 API 服务器启动或重新读取文件时检查。在 K3s 和 RKE2 上，如果配置中没有 `anonymous`，zeatend 会加上 `anonymous: {enabled: false}`，匿名请求就保持关闭。修改配置后，下一次 `apply` 就会生效。
+在服务器节点上，zeatend 会把它写成文件交给 API 服务器。字段由 Kubernetes 在 API 服务器启动或重新读取文件时检查。如果配置中没有 `anonymous`，zeatend 会加上 `anonymous: {enabled: false}`，匿名请求就保持关闭。修改配置后，下一次 `apply` 就会生效。
 
 - `zeatend plan` 显示 `apply` 会安装哪些内容，并运行主机检查；加上 `--output json` 会以 JSON 输出计划。
 - `zeatend apply` 负责安装，或让现有的安装与配置文件一致。重复运行也没有问题。`apply --plan <文件>` 会应用 `plan --output json` 写入文件的计划。Zeatend 会按计划核对文件、版本和安装记录。计划中要删除的文件已经删掉时，仍可重新执行。镜像仓库的密码以当前密码文件为准。
-- `zeatend uninstall` 删除 K3s、RKE2 或 KubeSolo，以及 zeatend 写入的文件。它会先列出要删除和保留的内容，并询问是否继续（`--yes` 跳过询问）。除非加上 `--delete-volumes`，存储卷都会保留。
+- `zeatend uninstall` 删除 K3s 或 RKE2，以及 zeatend 写入的文件。它会先列出要删除和保留的内容，并询问是否继续（`--yes` 跳过询问）。除非加上 `--delete-volumes`，存储卷都会保留。
 
 在使用 systemd 的主机上，`apply` 会在临时单元 `zeatend-install-<id>.service` 中运行安装，并显示进度。SSH 连接断开后，安装会继续。再运行一次 `sudo zeatend apply` 就能接着查看：安装单元运行期间，`apply` 会从 journal 显示该单元的进度，不会另外开始新的安装。完整输出可以用 `journalctl -u 'zeatend-install-*'` 查看。`apply --foreground` 不创建单元，直接在当前的 zeatend 进程中运行安装，`apply --output json` 则以 JSON 逐行输出进度。
 

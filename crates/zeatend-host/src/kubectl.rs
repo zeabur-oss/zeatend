@@ -1,4 +1,4 @@
-//! The cluster, through the `kubectl` and admin kubeconfig of K3s, RKE2 or `KubeSolo`.
+//! The cluster, through the `kubectl` and admin kubeconfig of K3s or RKE2.
 
 use std::path::PathBuf;
 use std::time::Duration;

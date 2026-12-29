@@ -1,6 +1,6 @@
 //! English.
 
-use zeatend_plan::cluster::{Distribution, PortUse, Rancher};
+use zeatend_plan::cluster::{Distribution, PortUse};
 use zeatend_plan::finding::{Finding, Status, Topic, etcd_quorum};
 use zeatend_plan::join::{RTT_CRITICAL_US, RTT_WARN_US, ms};
 use zeatend_plan::longhorn::{MODULES_FILE, MULTIPATH_FILE, Need};
@@ -13,7 +13,7 @@ use zeatend_plan::tuning::MemoryPreset;
 use super::{Joined, Key, Messages, Ready, Screen, Screens, gib};
 
 pub(super) const MESSAGES: Messages = Messages {
-    about: "Install K3s, RKE2 or KubeSolo on this Linux host from one configuration file. Zeatend applies CIS hardening to K3s and RKE2 only. A file with a join section joins this host to an existing K3s or RKE2 cluster. Without a command, zeatend opens its install screens, which need a terminal.",
+    about: "Install K3s or RKE2 on this Linux host from one configuration file, with CIS hardening. A file with a join section joins this host to an existing K3s or RKE2 cluster. Without a command, zeatend opens its install screens, which need a terminal.",
     localhost_fix: "Add `::1 localhost` to /etc/hosts.",
     checking_host: "Checking the host",
     apply_stops: "apply stops at these checks; fix what failed first.",
@@ -83,7 +83,6 @@ const SCREENS: Screens = Screens {
     no_address: "none",
     distribution_title: "Which Kubernetes to install",
     distribution_about: |distribution| match distribution {
-        Distribution::KubeSolo => "A single node, and the lightest. You can't add workers.",
         Distribution::K3s => {
             "Lightweight, hardened to match RKE2's CIS profile. You can add workers later."
         }
@@ -231,9 +230,7 @@ const fn step(step: Step) -> &'static str {
         Step::WaitReady => "Waiting for the node to be Ready",
         Step::WaitRemoved => "Waiting for the turned-off components to be removed",
         Step::ProtectCertificates => "Making the certificates readable by root only",
-        Step::WaitAddons => "Waiting for CoreDNS and local-path storage",
         Step::WriteRecord => "Writing the install record",
-        Step::WriteKubeconfig => "Writing the kubeconfig",
     }
 }
 
@@ -256,12 +253,10 @@ fn ready(r: &Ready<'_>) -> String {
              file and add the address to host.tlsSan.",
         );
     }
-    if r.add_nodes {
-        text.push_str(
-            "\n\nTo add a node, run `sudo zeatend node add` on this server. It prints the \
-             commands to run on the new host.",
-        );
-    }
+    text.push_str(
+        "\n\nTo add a node, run `sudo zeatend node add` on this server. It prints the \
+         commands to run on the new host.",
+    );
     text
 }
 
@@ -310,7 +305,6 @@ pub(super) const fn topic(topic: Topic) -> &'static str {
         Topic::Ports => "ports",
         Topic::DiskSpace => "disk space",
         Topic::DiskEncryption => "disk encryption",
-        Topic::Docker => "Docker",
         Topic::Service => "service",
         Topic::Api => "Kubernetes API",
         Topic::InstallRecord => "install record",
@@ -434,15 +428,6 @@ pub(crate) fn finding(finding: &Finding) -> String {
              choose a plan whose provider encrypts disks."
         ),
         Finding::CryptUnknown { path } => format!("could not tell whether {path} is encrypted"),
-        Finding::DockerNone => "no Docker, and the iptables FORWARD policy is not DROP".to_owned(),
-        Finding::DockerFound { found } => format!(
-            "Docker is on this host ({}). It sets the iptables FORWARD policy to DROP, so Pods \
-             cannot reach the internet. Stop and remove Docker first.",
-            found.join(", ")
-        ),
-        Finding::ForwardDrop => "the iptables FORWARD policy is DROP, so Pods cannot reach the \
-                                 internet. Find what sets it (Docker, ufw) and change it."
-            .to_owned(),
         Finding::InterfaceOk {
             interface,
             addresses,
@@ -498,7 +483,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::WorkerFailed { worker, reason } => format!("Could not verify {worker}: {reason}"),
         Finding::WorkerCapacity { cpu_millis, memory_bytes } => format!("Change in cluster allocatable resources since node add: CPU {cpu_millis:+}m, memory {}", super::memory_change(*memory_bytes)),
         Finding::WorkerCapacityUnknown => "Cannot compare capacity. Run on the server that issued the join configuration before adding another worker.".to_owned(),
-        Finding::NotInstalled => "K3s, RKE2, and KubeSolo are not installed on this host; install \
+        Finding::NotInstalled => "K3s and RKE2 are not installed on this host; install \
                                   with `sudo zeatend apply`"
             .to_owned(),
         Finding::DownloadsOk { url } => format!("{url} answers"),
@@ -570,7 +555,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::ReservesLow {
             nodes,
             needed_bytes,
-            distribution,
+            ..
         } => {
             let kept: Vec<String> = nodes
                 .iter()
@@ -579,10 +564,9 @@ pub(crate) fn finding(finding: &Finding) -> String {
             format!(
                 "the kubelet keeps only {} from pods, less than the {} MiB the OS needs \
                  at idle, so pods can take the memory the OS and the kubelet need (no \
-                 system-reserved or kube-reserved). {}.",
+                 system-reserved or kube-reserved). Run `sudo zeatend apply` on each one to set them.",
                 and_list(&kept),
-                to_mib(*needed_bytes),
-                reserves_fix(*distribution)
+                to_mib(*needed_bytes)
             )
         }
         Finding::ReservesUnknown { name } => {
@@ -620,16 +604,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         Finding::SecretsPlain { distribution } => format!(
             "the API server stores Secrets unencrypted; `sudo {} secrets-encrypt status` shows \
              the state",
-            distribution.distribution().id()
-        ),
-        Finding::MemoryLow {
-            have_bytes,
-            min_bytes,
-            distribution: Distribution::KubeSolo,
-        } => format!(
-            "This host has {have_mib} MiB of memory, and KubeSolo needs at least {min_mib} MiB.",
-            have_mib = to_mib(*have_bytes),
-            min_mib = to_mib(*min_bytes)
+            distribution.id()
         ),
         Finding::MemoryLow {
             have_bytes,
@@ -648,7 +623,7 @@ pub(crate) fn finding(finding: &Finding) -> String {
         } => format!(
             "{} {version} is not supported by this zeatend release: its downloads are checked \
              only against the release's own checksum list.",
-            distribution.distribution().title()
+            distribution.title()
         ),
         Finding::ServerUnreachable { server, port } => format!(
             "Cannot connect to {server}. Check the address and that TCP {port} is open from this \
@@ -731,16 +706,16 @@ fn need(need: &Need) -> String {
 /// The ports to allow between the nodes of `distribution`. A K3s cluster that an earlier zeatend
 /// installed with Calico keeps it, and a worker cannot tell which network the cluster runs, so
 /// the K3s text names both ports.
-fn join_ports(distribution: Rancher) -> String {
+fn join_ports(distribution: Distribution) -> String {
     let (udp, _) = distribution.vxlan();
     match distribution {
-        Rancher::K3s => format!(
+        Distribution::K3s => format!(
             "Allow these between the nodes: TCP 6443 to the servers, TCP 10250 and UDP {udp} \
              (flannel VXLAN) between all nodes, and TCP 2379 and 2380 between servers. Keep UDP \
              {udp} closed to the internet. A cluster that an earlier zeatend installed with Calico \
              uses UDP 4789 (Calico VXLAN) instead."
         ),
-        Rancher::Rke2 => format!(
+        Distribution::Rke2 => format!(
             "Allow these between the nodes: TCP 9345 and 6443 to the servers, TCP 10250 and 9099 \
              and UDP {udp} (Canal VXLAN) between all nodes, and TCP 2379 to 2381 between servers. \
              Keep UDP {udp} closed to the internet."
@@ -751,18 +726,6 @@ fn join_ports(distribution: Rancher) -> String {
 /// `is` or `are`, for a list of `count` items.
 const fn be(count: usize) -> &'static str {
     if count == 1 { "is" } else { "are" }
-}
-
-/// How to set the kubelet's reserves on the nodes of `distribution`.
-const fn reserves_fix(distribution: Distribution) -> &'static str {
-    match distribution {
-        Distribution::KubeSolo => {
-            "zeatend does not set them on KubeSolo yet (zeabur-oss/zeatend#4)"
-        }
-        Distribution::K3s | Distribution::Rke2 => {
-            "Run `sudo zeatend apply` on each one to set them"
-        }
-    }
 }
 
 pub(crate) const fn port_use(port_use: PortUse) -> &'static str {
@@ -779,13 +742,6 @@ pub(crate) const fn port_use(port_use: PortUse) -> &'static str {
         PortUse::ServiceLbHttps => {
             "HTTPS ingress: ServiceLB holds it on every node for a LoadBalancer Service"
         }
-        PortUse::KubeSoloHttp => {
-            "HTTP ingress: KubeSolo gives a LoadBalancer Service this host's address"
-        }
-        PortUse::KubeSoloHttps => {
-            "HTTPS ingress: KubeSolo gives a LoadBalancer Service this host's address"
-        }
-        PortUse::KubeSoloWebhook => "KubeSolo's node-assignment webhook",
         PortUse::FlannelVxlan => "flannel VXLAN",
         PortUse::CanalVxlan => "Canal VXLAN",
     }
@@ -800,14 +756,6 @@ mod tests {
         let cases = [
             (
                 Finding::MemoryLow {
-                    have_bytes: 1024 << 20,
-                    min_bytes: 1536 << 20,
-                    distribution: Distribution::KubeSolo,
-                },
-                "This host has 1024 MiB of memory, and KubeSolo needs at least 1536 MiB.",
-            ),
-            (
-                Finding::MemoryLow {
                     have_bytes: 1800 << 20,
                     min_bytes: 1900 << 20,
                     distribution: Distribution::K3s,
@@ -816,7 +764,7 @@ mod tests {
             ),
             (
                 Finding::ReleaseUnpinned {
-                    distribution: Rancher::Rke2,
+                    distribution: Distribution::Rke2,
                     version: "v1.37.1+rke2r1".to_owned(),
                 },
                 "RKE2 v1.37.1+rke2r1 is not supported by this zeatend release: its downloads are checked only against the release's own checksum list.",
@@ -853,13 +801,13 @@ mod tests {
             ),
             (
                 Finding::JoinPorts {
-                    distribution: Rancher::K3s,
+                    distribution: Distribution::K3s,
                 },
                 "Allow these between the nodes: TCP 6443 to the servers, TCP 10250 and UDP 8472 (flannel VXLAN) between all nodes, and TCP 2379 and 2380 between servers. Keep UDP 8472 closed to the internet. A cluster that an earlier zeatend installed with Calico uses UDP 4789 (Calico VXLAN) instead.",
             ),
             (
                 Finding::JoinPorts {
-                    distribution: Rancher::Rke2,
+                    distribution: Distribution::Rke2,
                 },
                 "Allow these between the nodes: TCP 9345 and 6443 to the servers, TCP 10250 and 9099 and UDP 8472 (Canal VXLAN) between all nodes, and TCP 2379 to 2381 between servers. Keep UDP 8472 closed to the internet.",
             ),
@@ -1035,20 +983,6 @@ mod tests {
                 Finding::CryptUnknown { path: "/" },
                 "could not tell whether / is encrypted",
             ),
-            (
-                Finding::DockerNone,
-                "no Docker, and the iptables FORWARD policy is not DROP",
-            ),
-            (
-                Finding::DockerFound {
-                    found: vec!["/usr/bin/docker".to_owned(), "docker.service".to_owned()],
-                },
-                "Docker is on this host (/usr/bin/docker, docker.service). It sets the iptables FORWARD policy to DROP, so Pods cannot reach the internet. Stop and remove Docker first.",
-            ),
-            (
-                Finding::ForwardDrop,
-                "the iptables FORWARD policy is DROP, so Pods cannot reach the internet. Find what sets it (Docker, ufw) and change it.",
-            ),
         ];
         for (f, text) in cases {
             assert_eq!(finding(&f), text, "{f:?}");
@@ -1101,7 +1035,7 @@ mod tests {
                 Finding::ReservesLow {
                     nodes: vec![
                         Kept {
-                            name: "solo".to_owned(),
+                            name: "vps-2".to_owned(),
                             kept_bytes: 100 << 20,
                         },
                         Kept {
@@ -1110,24 +1044,13 @@ mod tests {
                         },
                     ],
                     needed_bytes: 350 << 20,
-                    distribution: Distribution::KubeSolo,
-                },
-                "the kubelet keeps only 100 MiB on solo and 0 MiB on bare from pods, less than the 350 MiB the OS needs at idle, so pods can take the memory the OS and the kubelet need (no system-reserved or kube-reserved). zeatend does not set them on KubeSolo yet (zeabur-oss/zeatend#4).",
-            ),
-            (
-                Finding::ReservesLow {
-                    nodes: vec![Kept {
-                        name: "vps-2".to_owned(),
-                        kept_bytes: 100 << 20,
-                    }],
-                    needed_bytes: 350 << 20,
                     distribution: Distribution::K3s,
                 },
-                "the kubelet keeps only 100 MiB on vps-2 from pods, less than the 350 MiB the OS needs at idle, so pods can take the memory the OS and the kubelet need (no system-reserved or kube-reserved). Run `sudo zeatend apply` on each one to set them.",
+                "the kubelet keeps only 100 MiB on vps-2 and 0 MiB on bare from pods, less than the 350 MiB the OS needs at idle, so pods can take the memory the OS and the kubelet need (no system-reserved or kube-reserved). Run `sudo zeatend apply` on each one to set them.",
             ),
             (
                 Finding::SecretsPlain {
-                    distribution: Rancher::Rke2,
+                    distribution: Distribution::Rke2,
                 },
                 "the API server stores Secrets unencrypted; `sudo rke2 secrets-encrypt status` shows the state",
             ),

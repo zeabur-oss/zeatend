@@ -10,17 +10,17 @@ description: 經由 HTTPS 代理伺服器安裝，從鏡像站下載映像檔，
 | 內容 | 來源 | 無法直接連線時 |
 | --- | --- | --- |
 | Zeatend | GitHub Releases | 在另一台電腦下載，再複製到伺服器。 |
-| 發行版：執行檔、映像檔包，K3s 還有 `install.sh` | GitHub Releases 與 `raw.githubusercontent.com`；KubeSolo 還會從 `dl.k8s.io` 下載 `kubectl` | `proxy.https`，一台連得到這些主機的 HTTPS 代理伺服器。 |
+| 發行版：執行檔、映像檔包，K3s 還有 `install.sh` | GitHub Releases 與 `raw.githubusercontent.com` | `proxy.https`，一台連得到這些主機的 HTTPS 代理伺服器。 |
 | Zeabur 開源版與各項服務的映像檔 | 各自的映像檔倉庫，例如 Docker Hub 與 `ghcr.io` | `registryMirrors`，你網路裡的鏡像站。 |
 
-每個發行版本都附有映像檔包：K3s 是 `k3s-airgap-images-<arch>.tar.zst`，RKE2 是 `rke2-images-core` 與 `rke2-images-canal`，KubeSolo 是離線壓縮檔。Zeatend 會跟著發行版本一起下載，用內建在 Zeatend 的摘要檢查，再放到發行版啟動時會載入的位置。因此 CoreDNS、網路外掛和發行版內附的其他元件，不需要映像檔倉庫就能啟動。
+每個發行版本都附有映像檔包：K3s 是 `k3s-airgap-images-<arch>.tar.zst`，RKE2 是 `rke2-images-core` 與 `rke2-images-canal`。Zeatend 會跟著發行版本一起下載，用內建在 Zeatend 的摘要檢查，再放到發行版啟動時會載入的位置。因此 CoreDNS、網路外掛和發行版內附的其他元件，不需要映像檔倉庫就能啟動。
 
 映像檔包只有這些映像檔。Zeabur 開源版和你的服務則從各自的映像檔倉庫下載映像檔，伺服器連不上這些倉庫時，就需要鏡像站。
 
 ## 開始之前
 
 - **一台連得上 GitHub 的電腦**，裝好 GitHub CLI `gh`、cosign 3.0.5 或更新版本與 `sha256sum`，而且可以用 SSH 連到伺服器。
-- **一台 HTTPS 代理伺服器**：伺服器連得到它，它連得到 `github.com`、`release-assets.githubusercontent.com`、`objects.githubusercontent.com`、`raw.githubusercontent.com`，KubeSolo 還需要 `dl.k8s.io` 和 `cdn.dl.k8s.io`。Zeatend 不接受代理位址裡的帳號密碼，所以代理伺服器要依這台伺服器的 IP 位址放行。
+- **一台 HTTPS 代理伺服器**：伺服器連得到它，它連得到 `github.com`、`release-assets.githubusercontent.com`、`objects.githubusercontent.com` 和 `raw.githubusercontent.com`。Zeatend 不接受代理位址裡的帳號密碼，所以代理伺服器要依這台伺服器的 IP 位址放行。
 - **一個鏡像站**，例如 Harbor 的 Proxy Cache，或一個存有映像檔副本的映像檔倉庫。
 
 <Steps>
@@ -69,7 +69,7 @@ ssh <you>@<server> "tar -xzf zeatend-$version-linux-$arch.tar.gz zeatend && sudo
 在伺服器上先用 `sudo install -d -m 0700 /etc/zeatend` 建立目錄，再寫入 `/etc/zeatend/config.yaml`，填入發行版與代理伺服器：
 
 ```yaml
-distribution: k3s # k3s、rke2 或 kubesolo
+distribution: k3s # k3s 或 rke2
 proxy:
   https: http://proxy.example.internal:3128
   noProxy: [.example.internal]
@@ -86,7 +86,7 @@ sudo zeatend doctor
 安裝前，`doctor` 會逐一列出 `apply` 要下載的檔案，每一個都應該連得上：
 
 ```text
-FAIL 服務              這台主機沒有安裝 K3s、RKE2 或 KubeSolo，用 `sudo zeatend apply` 安裝
+FAIL 服務              這台主機沒有安裝 K3s 或 RKE2，用 `sudo zeatend apply` 安裝
 ok   下載              https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-airgap-images-amd64.tar.zst 可以連線
 ```
 
@@ -151,7 +151,6 @@ sudo zeatend apply
 | --- | --- | --- |
 | K3s | `/etc/rancher/k3s/registries.yaml` | `/etc/rancher/k3s/zeatend-proxy.env`，由 `k3s.service`（工作節點是 `k3s-agent.service`）的 drop-in 讀取 |
 | RKE2 | `/etc/rancher/rke2/registries.yaml` | `/etc/rancher/rke2/zeatend-proxy.env`，由 `rke2-server.service` 或 `rke2-agent.service` 的 drop-in 讀取 |
-| KubeSolo | `/var/lib/kubesolo/containerd/registry/<registry>/hosts.toml` | `/etc/kubesolo/zeatend-proxy.env`，由 `kubesolo.service` 的 drop-in 讀取 |
 
 drop-in 檔案是 `/etc/systemd/system/<unit>.service.d/zeatend-proxy.conf`。存有帳號密碼的檔案權限為 0600。修改這些設定後，`apply` 會重新寫入檔案並重新啟動服務。刪除這些設定後，`apply` 會刪除它寫入的檔案。你自己寫的 `registries.yaml` 第一行不是 Zeatend 的標記，會原樣保留。
 
@@ -196,7 +195,7 @@ Pod 執行完後，把它刪除：
 sudo /var/lib/rancher/k3s/data/current/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml delete pod mirror-test
 ```
 
-RKE2 與 KubeSolo 請改用 `apply` 輸出的 `kubectl` 與 kubeconfig。
+RKE2 請改用 `apply` 輸出的 `kubectl` 與 kubeconfig。
 
 </Step>
 </Steps>

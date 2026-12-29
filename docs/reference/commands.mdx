@@ -35,7 +35,7 @@ On a host with systemd, the install runs in the unit `zeatend-install-<id>.servi
 
 ## zeatend doctor
 
-Checks the server and the cluster on it: the host checks, the service, the API server, the install record, the nodes, the memory the kubelet keeps for the system and, on K3s and RKE2 servers, that Secrets are stored encrypted. Each line that isn't `ok` names what to do. See [Check the cluster](../operations/maintain.mdx#check-the-cluster).
+Checks the server and the cluster on it: the host checks, the service, the API server, the install record, the nodes, the memory the kubelet keeps for the system and, on a server, that Secrets are stored encrypted. Each line that isn't `ok` names what to do. See [Check the cluster](../operations/maintain.mdx#check-the-cluster).
 
 | Exit code | Meaning |
 | --- | --- |
@@ -64,7 +64,7 @@ Reads the join configuration that `node add` prints from stdin and writes it to 
 
 ## zeatend uninstall
 
-Removes K3s, RKE2 or KubeSolo and Zeatend's files from this server. It shows what it removes and keeps, and asks first. Volumes stay. It's safe to run again. See [Uninstall](../operations/uninstall.mdx).
+Removes K3s or RKE2 and Zeatend's files from this server. It shows what it removes and keeps, and asks first. Volumes stay. It's safe to run again. See [Uninstall](../operations/uninstall.mdx).
 
 | Flag | Meaning |
 | --- | --- |

@@ -1,11 +1,10 @@
 //! The plan, written for people.
 
-use zeatend_plan::cluster::Distribution;
 use zeatend_plan::config::Role;
 use zeatend_plan::finding::{Check, Status};
 use zeatend_plan::join::{self, JoinPlan};
 use zeatend_plan::longhorn::{ISCSID, MODULES, MODULES_FILE, MULTIPATH_FILE, Prep, Step};
-use zeatend_plan::plan::{Facts, Plan, Release};
+use zeatend_plan::plan::{Facts, Plan};
 use zeatend_plan::record::Changes;
 
 use crate::i18n;
@@ -20,36 +19,23 @@ pub(crate) fn plan(plan: &Plan) -> String {
         facts.arch,
         facts.memory_mib()
     );
-    let unit = match &plan.release {
-        Release::Cluster(cluster) => {
-            push(
-                &mut s,
-                &format!(
-                    "{} {} ({}), CIS hardened, {host}",
-                    cluster.distribution.distribution().title(),
-                    cluster.version,
-                    support(cluster.pinned),
-                ),
-            );
-            cluster.distribution.distribution().layout().server_unit
-        }
-        Release::KubeSolo(solo) => {
-            push(
-                &mut s,
-                &format!(
-                    "KubeSolo {} (Kubernetes {}, {}), {host}",
-                    solo.version,
-                    solo.kubernetes,
-                    support(true)
-                ),
-            );
-            Distribution::KubeSolo.layout().server_unit
-        }
-    };
+    let release = &plan.release;
+    push(
+        &mut s,
+        &format!(
+            "{} {} ({}), CIS hardened, {host}",
+            release.distribution.title(),
+            release.version,
+            support(release.pinned),
+        ),
+    );
     node_name(&mut s, &plan.node_name);
     node_addresses(&mut s, facts);
     push(&mut s, "");
-    s.push_str(&changes(plan.changes.as_ref(), unit));
+    s.push_str(&changes(
+        plan.changes.as_ref(),
+        release.distribution.layout().server_unit,
+    ));
     files(&mut s, &plan.host_file_paths, None);
     longhorn(&mut s, plan.longhorn.as_ref());
     removed(&mut s, &plan.removed_files);
@@ -128,7 +114,7 @@ pub(crate) fn changes(changes: Option<&Changes>, unit: &str) -> String {
 pub(crate) fn join_plan(plan: &JoinPlan) -> String {
     let mut s = String::new();
     let cluster = &plan.cluster;
-    let title = cluster.distribution.distribution().title();
+    let title = cluster.distribution.title();
     let (what, runs) = match plan.role {
         Role::Worker => ("agent", "a worker"),
         Role::Server => ("server", "a server (control plane and etcd)"),
@@ -150,7 +136,7 @@ pub(crate) fn join_plan(plan: &JoinPlan) -> String {
     push(&mut s, "");
     let token = format!(
         "{} (the token, mode 0600)",
-        cluster.distribution.paths().join_token_file
+        cluster.distribution.layout().join_token_file
     );
     files(&mut s, &plan.host_file_paths, Some(&token));
     longhorn(&mut s, plan.longhorn.as_ref());
@@ -403,7 +389,6 @@ mod tests {
         for (yaml, first) in [
             ("distribution: k3s\n", "K3s "),
             ("distribution: rke2\n", "RKE2 "),
-            ("distribution: kubesolo\n", "KubeSolo "),
         ] {
             let config = Config::parse(yaml).unwrap();
             let p = zeatend_plan::plan::plan(&config, &host()).unwrap();
@@ -444,8 +429,8 @@ mod tests {
             restart: true,
             ..changes
         };
-        let text = super::changes(Some(&release), "kubesolo");
-        assert!(text.contains("v1.2.2 -> v1.2.3") && text.contains("restarts kubesolo"));
+        let text = super::changes(Some(&release), "rke2-server");
+        assert!(text.contains("v1.2.2 -> v1.2.3") && text.contains("restarts rke2-server"));
         assert_eq!(super::changes(None, "k3s"), "");
     }
 }

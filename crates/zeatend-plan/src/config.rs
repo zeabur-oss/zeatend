@@ -22,8 +22,7 @@ use crate::tuning::MemoryPreset;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
-    /// `k3s`, the default; `rke2` for a control plane of three servers on larger hosts;
-    /// `kubesolo` for one node with little memory.
+    /// `k3s`, the default; `rke2` for a control plane of three servers on larger hosts.
     #[serde(default)]
     pub distribution: Distribution,
     /// A K3s or RKE2 release other than the pinned one, such as `v1.37.1+k3s1` or
@@ -51,7 +50,7 @@ pub struct Config {
     /// The proxy for zeatend's downloads and the node's service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<Proxy>,
-    /// The network the node uses. K3s and RKE2 only.
+    /// The network the node uses.
     #[serde(default, skip_serializing_if = "Network::is_empty")]
     pub network: Network,
     /// Host settings.
@@ -90,18 +89,11 @@ impl Network {
     }
 
     /// The interface is a name Linux takes: 1 to 15 bytes, none of them `/`, `:`, white space or
-    /// a control character, and not `.` or `..`. `KubeSolo` takes none.
-    fn check(&self, distribution: Distribution) -> Result<(), PlanError> {
+    /// a control character, and not `.` or `..`.
+    fn check(&self) -> Result<(), PlanError> {
         let Some(name) = self.interface.as_deref() else {
             return Ok(());
         };
-        if distribution == Distribution::KubeSolo {
-            return Err(PlanError::Config(
-                "network.interface: KubeSolo runs one node and has no network between nodes; \
-                 remove it"
-                    .to_owned(),
-            ));
-        }
         let valid = (1..=15).contains(&name.len())
             && name != "."
             && name != ".."
@@ -186,9 +178,9 @@ impl Host {
 /// A configuration file: a new cluster, or a node joining one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Document {
-    /// The first node: `KubeSolo`, K3s or RKE2.
+    /// The first node.
     Install(Config),
-    /// Another node: K3s or RKE2, joined to an existing cluster.
+    /// Another node, joined to an existing cluster.
     Join(JoinConfig),
 }
 
@@ -383,19 +375,6 @@ impl JoinConfig {
         Ok(config)
     }
 
-    /// K3s or RKE2.
-    ///
-    /// # Errors
-    ///
-    /// When the distribution is `KubeSolo`, which takes no other node.
-    pub fn rancher(&self) -> Result<crate::cluster::Rancher, PlanError> {
-        self.distribution.rancher().ok_or_else(|| {
-            PlanError::Config(
-                "distribution: kubesolo runs one node; a node joins K3s or RKE2 only".to_owned(),
-            )
-        })
-    }
-
     /// Checks the values serde cannot.
     ///
     /// # Errors
@@ -403,9 +382,8 @@ impl JoinConfig {
     /// The first invalid value.
     pub fn check(&self) -> Result<(), PlanError> {
         let join = &self.join;
-        let rancher = self.rancher()?;
         check_version(self.distribution, self.version.as_deref())?;
-        server_address(&join.server, rancher.join_port())?;
+        server_address(&join.server, self.distribution.join_port())?;
         match (&join.token, &join.token_file) {
             (Some(_), Some(_)) => {
                 return Err(PlanError::Config(
@@ -435,7 +413,7 @@ impl JoinConfig {
         }
         check_disable(self.distribution, &self.disable)?;
         self.api_server.check()?;
-        self.network.check(self.distribution)?;
+        self.network.check()?;
         registry::check(
             &self.registry_mirrors,
             &self.registry_hosts,
@@ -483,7 +461,6 @@ pub fn server_address(url: &str, default_port: u16) -> Result<(String, u16), Pla
 }
 
 /// A release override is a release tag of the distribution, `v1.37.1+k3s1` or `v1.37.1+rke2r1`.
-/// `KubeSolo` takes none.
 /// Validate a release from the API before writing it to a join file.
 ///
 /// # Errors
@@ -494,12 +471,6 @@ pub fn check_version(distribution: Distribution, version: Option<&str>) -> Resul
         return Ok(());
     };
     let build = match distribution {
-        Distribution::KubeSolo => {
-            return Err(PlanError::Config(
-                "distribution: kubesolo installs the pinned KubeSolo release; remove version"
-                    .to_owned(),
-            ));
-        }
         Distribution::K3s => "k3s",
         Distribution::Rke2 => "rke2r",
     };
@@ -573,13 +544,6 @@ impl Config {
     pub fn check(&self) -> Result<(), PlanError> {
         check_version(self.distribution, self.version.as_deref())?;
         check_disable(self.distribution, &self.disable)?;
-        if self.distribution == Distribution::KubeSolo && self.storage.longhorn {
-            return Err(PlanError::Config(
-                "storage.longhorn: KubeSolo runs one node, and Longhorn keeps copies of a volume \
-                 on other nodes; remove it"
-                    .to_owned(),
-            ));
-        }
         if self.cluster_init && self.distribution != Distribution::K3s {
             return Err(PlanError::Config(format!(
                 "clusterInit: only K3s takes it; remove it for {}",
@@ -593,7 +557,7 @@ impl Config {
             )));
         }
         self.api_server.check()?;
-        self.network.check(self.distribution)?;
+        self.network.check()?;
         registry::check(
             &self.registry_mirrors,
             &self.registry_hosts,
@@ -643,10 +607,16 @@ mod tests {
         let c = Config::parse("{}\n").unwrap();
         assert_eq!(c, Config::default());
         assert_eq!(c.distribution, Distribution::K3s);
-        let solo = Config::parse("distribution: kubesolo\n").unwrap();
-        assert_eq!(solo.distribution, Distribution::KubeSolo);
         assert!(Config::parse("typo: 1\n").is_err());
         assert!(Config::parse("use: personal\n").is_err());
+    }
+
+    #[test]
+    fn another_distribution_is_an_unknown_value() {
+        let err = Config::parse("distribution: k0s\n")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("k0s") && err.contains("rke2"), "{err}");
     }
 
     #[test]
@@ -658,10 +628,6 @@ mod tests {
             .unwrap();
             assert_eq!(c.network.interface.as_deref(), Some("eth1"));
         }
-        let solo = Config::parse("distribution: kubesolo\nnetwork: {interface: eth1}\n")
-            .unwrap_err()
-            .to_string();
-        assert!(solo.contains("KubeSolo runs one node"), "{solo}");
         for bad in [
             "\"\"",
             "../etc",
@@ -706,14 +672,13 @@ mod tests {
             "memory: {preset: large, gomemlimitMib: 2560}\n",
             "memory: {preset: custom, kubeReservedMib: 2048, gomemlimitMib: 2560}\n",
             "distribution: rke2\nmemory: {preset: large}\n",
-            "distribution: kubesolo\nmemory: {preset: small}\n",
         ] {
             assert!(Config::parse(refused).is_err(), "{refused}");
         }
     }
 
     #[test]
-    fn storage_longhorn_prepares_k3s_and_rke2_nodes_but_not_kubesolo() {
+    fn storage_longhorn_applies_to_the_first_node_and_to_a_joining_one() {
         assert!(
             Config::parse("storage: {longhorn: true}\n")
                 .unwrap()
@@ -727,10 +692,6 @@ mod tests {
         assert!(joined.storage.longhorn);
         assert!(Config::parse("storage: {longhorn: yes-please}\n").is_err());
         assert!(Config::parse("storage: {ceph: true}\n").is_err());
-        let error = Config::parse("distribution: kubesolo\nstorage: {longhorn: true}\n")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("KubeSolo runs one node"), "{error}");
     }
 
     #[test]
@@ -738,7 +699,6 @@ mod tests {
         let named = Config::parse("host: {nodeName: db-1}\n").unwrap();
         assert_eq!(named.host.node_name.as_deref(), Some("db-1"));
         assert!(Config::parse("host: {nodeName: DB_1}\n").is_err());
-        assert!(Config::parse("distribution: kubesolo\nhost: {nodeName: -solo}\n").is_err());
         assert!(join("host: {nodeName: Worker.1}\n").is_err());
         assert!(join("host: {nodeName: worker-1}\n").is_ok());
     }
@@ -783,10 +743,6 @@ mod tests {
             "distribution: rke2\njoin:\n  server: https://10.0.0.5:9345\n  role: server\n  token: K10{HASH}::server:s3cret\n"
         ));
         assert!(matches!(server, Ok(Document::Join(_))), "{server:?}");
-        let solo = Document::parse(&format!(
-            "distribution: kubesolo\njoin:\n  server: https://10.0.0.5:6443\n  token: K10{HASH}::abcdef.0123456789abcdef\n"
-        ));
-        assert!(solo.is_err());
     }
 
     #[test]
@@ -810,13 +766,8 @@ mod tests {
     #[test]
     fn only_k3s_takes_cluster_init() {
         assert!(Config::parse("clusterInit: true\n").unwrap().cluster_init);
-        for distribution in ["rke2", "kubesolo"] {
-            let err = Config::parse(&format!(
-                "distribution: {distribution}\nclusterInit: true\n"
-            ))
-            .unwrap_err();
-            assert!(err.to_string().contains("only K3s"), "{err}");
-        }
+        let err = Config::parse("distribution: rke2\nclusterInit: true\n").unwrap_err();
+        assert!(err.to_string().contains("only K3s"), "{err}");
     }
 
     #[test]
@@ -827,8 +778,6 @@ mod tests {
         let rke2 = Config::parse("distribution: rke2\nversion: v1.37.1+rke2r1\n").unwrap();
         assert_eq!(rke2.version.as_deref(), Some("v1.37.1+rke2r1"));
         assert!(Config::parse("distribution: rke2\nversion: v1.37.1+k3s1\n").is_err());
-        let err = Config::parse("distribution: kubesolo\nversion: v1.37.1+k3s1\n").unwrap_err();
-        assert!(err.to_string().contains("remove version"), "{err}");
         for bad in ["stable", "1.37.1+k3s1", "v1.37+k3s1", "v1.37.1"] {
             let err = Config::parse(&format!("version: {bad}\n")).unwrap_err();
             assert!(
@@ -885,7 +834,6 @@ mod tests {
         assert!(Config::parse("disable: [servicelb]\n").is_err());
         assert!(Config::parse("distribution: rke2\ndisable: [traefik, metrics-server]\n").is_ok());
         assert!(Config::parse("distribution: rke2\ndisable: [local-storage]\n").is_err());
-        assert!(Config::parse("distribution: kubesolo\ndisable: [traefik]\n").is_err());
         assert!(join("disable: [traefik]\n").is_err());
         let server = Document::parse(&format!(
             "distribution: rke2\njoin:\n  server: https://10.0.0.5:9345\n  role: server\n  token: K10{HASH}::server:x\ndisable: [traefik]\n"
@@ -897,7 +845,7 @@ mod tests {
 
     #[test]
     fn an_authentication_config_applies_to_servers() {
-        for distribution in ["k3s", "rke2", "kubesolo"] {
+        for distribution in ["k3s", "rke2"] {
             let c =
                 Config::parse(&format!("distribution: {distribution}\n{AUTHENTICATION}")).unwrap();
             assert!(!c.api_server.is_empty());

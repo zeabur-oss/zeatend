@@ -79,7 +79,6 @@ impl From<&InstallError> for Failure {
             | E::WorkingDir(_)
             | E::Terminal(_)
             | E::Stdin(_)
-            | E::KubeSoloTakesNoNodes
             | E::NotAServer
             | E::K3sWithoutEtcd
             | E::K3sOwnNetwork
@@ -92,7 +91,6 @@ impl From<&InstallError> for Failure {
             | E::InstallRuns(_)
             | E::VolumesOnMount { .. }
             | E::NotConfirmed
-            | E::ProcessesRemain(_)
             | E::StashExists { .. }
             | E::Stash { .. }
             | E::Restore { .. } => (Kind::Failed, &[]),

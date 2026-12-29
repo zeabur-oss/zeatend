@@ -7,13 +7,10 @@
 //! the flag that names it needs a restart
 //! (<https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration>).
 //!
-//! What differs between the distributions is here:
-//!
 //! - K3s passes `--anonymous-auth=false` to kube-apiserver, except when an `authentication-config`
 //!   argument is given (`pkg/daemons/control/server.go`, K3s v1.37.2+k3s1); RKE2 starts
 //!   kube-apiserver through the same code. When the configuration has no `anonymous` section, the
-//!   file gets `anonymous: {enabled: false}`, so anonymous requests stay off. `KubeSolo` does not
-//!   pass the flag, so its file is written unchanged.
+//!   file gets `anonymous: {enabled: false}`, so anonymous requests stay off.
 //! - RKE2 runs kube-apiserver as a static pod that mounts only its own directories
 //!   (`pkg/executor/staticpod/staticpod.go`, RKE2 v1.37.2+rke2r1), so the file's directory is
 //!   mounted with `kube-apiserver-extra-mount`. A directory, not the file: zeatend replaces the
@@ -101,22 +98,17 @@ impl ApiServer {
 }
 
 /// The file that kube-apiserver's `--authentication-config` names, in `dir`, or `None` without a
-/// configuration. `anonymous_off` turns anonymous requests off when the configuration does not
-/// say.
+/// configuration. Anonymous requests are off when the configuration does not say.
 ///
 /// # Errors
 ///
 /// When the file cannot be serialised.
-pub fn file(
-    dir: &str,
-    api_server: &ApiServer,
-    anonymous_off: bool,
-) -> Result<Option<HostFile>, PlanError> {
+pub fn file(dir: &str, api_server: &ApiServer) -> Result<Option<HostFile>, PlanError> {
     let Some(config) = &api_server.authentication_config else {
         return Ok(None);
     };
     let mut config = config.clone();
-    if anonymous_off && config.anonymous.is_none() {
+    if config.anonymous.is_none() {
         config.anonymous = Some(serde_json::json!({"enabled": false}));
     }
     HostFile::yaml(
@@ -181,7 +173,7 @@ mod tests {
 
     #[test]
     fn the_configuration_is_written_as_it_is_with_anonymous_requests_off() {
-        let file = file("/etc/x", &api_server(ZEABUR).unwrap(), true)
+        let file = file("/etc/x", &api_server(ZEABUR).unwrap())
             .unwrap()
             .unwrap();
         assert_eq!(file.path, "/etc/x/config.yaml");
@@ -210,7 +202,7 @@ mod tests {
             "{ZEABUR}  anonymous:\n    enabled: true\n    conditions:\n      - path: /livez\n"
         );
         let api_server = api_server(&with).unwrap();
-        let file = file("/etc/x", &api_server, true).unwrap().unwrap();
+        let file = file("/etc/x", &api_server).unwrap().unwrap();
         let config: Value = serde_saphyr::from_str(&file.content).unwrap();
         assert_eq!(
             config["anonymous"],
@@ -220,15 +212,8 @@ mod tests {
     }
 
     #[test]
-    fn without_anonymous_off_the_file_is_unchanged() {
-        let api_server = api_server(ZEABUR).unwrap();
-        let file = file("/etc/x", &api_server, false).unwrap().unwrap();
-        assert_eq!(read(&file.content).unwrap(), api_server);
-    }
-
-    #[test]
     fn no_configuration_writes_no_file() {
-        assert_eq!(file("/etc/x", &ApiServer::default(), true).unwrap(), None);
+        assert_eq!(file("/etc/x", &ApiServer::default()).unwrap(), None);
     }
 
     #[test]

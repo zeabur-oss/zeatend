@@ -22,7 +22,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use zeatend_host::kubectl::Kubectl;
 use zeatend_host::{HostError, download, facts, longhorn, preflight, systemd};
-use zeatend_plan::cluster::{Distribution, Rancher};
+use zeatend_plan::cluster::Distribution;
 use zeatend_plan::config::{Document, Role};
 use zeatend_plan::finding::{Check, Finding, Kept, Status};
 use zeatend_plan::longhorn::HostState;
@@ -94,7 +94,7 @@ pub(crate) async fn run(config: &Path, format: OutputFormat, target: Option<&str
     if let Some(target) = target {
         let Some(node) = uninstall::detect(|path| crate::uninstall::exists(Path::new("/"), path))
             .into_iter()
-            .find(|n| n.role == Role::Server && n.distribution.rancher().is_some())
+            .find(|n| n.role == Role::Server)
         else {
             return cannot_check(format, "Run doctor --node on a K3s or RKE2 server.");
         };
@@ -291,10 +291,9 @@ fn exit_code(checks: &[Check]) -> u8 {
 async fn cluster(node: Node) -> Vec<Finding> {
     let layout = node.distribution.layout();
     let unit = layout.unit(node.role);
-    let kubectl = match (node.distribution.rancher(), node.role) {
-        (Some(_), Role::Server) => Kubectl::admin(node.distribution),
-        (Some(rancher), Role::Worker) => join::own_kubectl(rancher),
-        (None, _) => crate::kubesolo::kubectl(),
+    let kubectl = match node.role {
+        Role::Server => Kubectl::admin(node.distribution),
+        Role::Worker => join::own_kubectl(node.distribution),
     };
     let mut found = Vec::new();
     if !systemd::is_enabled(unit).await {
@@ -342,10 +341,10 @@ async fn cluster(node: Node) -> Vec<Finding> {
             },
         });
     }
-    if let (Some(rancher), Role::Server) = (node.distribution.rancher(), node.role) {
+    if admin {
         let path = format!("{}/server/cred/encryption-config.json", layout.data_dir);
         let config = fs::read_to_string(path).ok();
-        found.push(secrets_encryption(rancher, config.as_deref()));
+        found.push(secrets_encryption(node.distribution, config.as_deref()));
     }
     found
 }
@@ -504,7 +503,7 @@ fn bytes(quantity: &str) -> Option<u64> {
 
 /// Whether kube-apiserver writes Secrets encrypted, from the first `secrets` provider of the
 /// encryption configuration.
-fn secrets_encryption(distribution: Rancher, config: Option<&str>) -> Finding {
+fn secrets_encryption(distribution: Distribution, config: Option<&str>) -> Finding {
     let config: EncryptionConfiguration = config
         .and_then(|c| serde_json::from_str(c).ok())
         .unwrap_or_default();
@@ -672,16 +671,15 @@ mod tests {
     fn a_kubelet_that_keeps_less_than_the_os_needs_is_named() {
         // What K3s on a 2 GiB host keeps with zeatend's reserves: 350 + 100 + 200 MiB.
         let k3s = node("k3s", "True", "2000000Ki", "1334400Ki");
-        // KubeSolo without reserves: the kubelet's default hard threshold of 100 MiB, as read
-        // from a KubeSolo node.
-        let kubesolo = node("solo", "True", "3461052Ki", "3358652Ki");
+        // Without reserves: the kubelet's default hard threshold of 100 MiB, as read from a node.
+        let plain = node("plain", "True", "3461052Ki", "3358652Ki");
         let bare = node("bare", "True", "4Gi", "4Gi");
         assert_eq!(
-            reserves(&[k3s.clone(), kubesolo, bare], Distribution::KubeSolo),
+            reserves(&[k3s.clone(), plain, bare], Distribution::K3s),
             [Finding::ReservesLow {
                 nodes: vec![
                     Kept {
-                        name: "solo".to_owned(),
+                        name: "plain".to_owned(),
                         kept_bytes: 100 << 20
                     },
                     Kept {
@@ -690,7 +688,7 @@ mod tests {
                     },
                 ],
                 needed_bytes: OS_IDLE_BYTES,
-                distribution: Distribution::KubeSolo,
+                distribution: Distribution::K3s,
             }]
         );
         assert_eq!(
@@ -789,17 +787,20 @@ mod tests {
         };
         let rke2 = config("aescbc");
         assert_eq!(
-            secrets_encryption(Rancher::Rke2, Some(&rke2)),
+            secrets_encryption(Distribution::Rke2, Some(&rke2)),
             Finding::SecretsEncrypted {
                 provider: "aescbc".to_owned()
             }
         );
         let plain = Finding::SecretsPlain {
-            distribution: Rancher::K3s,
+            distribution: Distribution::K3s,
         };
         let identity = config("identity");
-        assert_eq!(secrets_encryption(Rancher::K3s, Some(&identity)), plain);
-        assert_eq!(secrets_encryption(Rancher::K3s, Some("{}")), plain);
-        assert_eq!(secrets_encryption(Rancher::K3s, None), plain);
+        assert_eq!(
+            secrets_encryption(Distribution::K3s, Some(&identity)),
+            plain
+        );
+        assert_eq!(secrets_encryption(Distribution::K3s, Some("{}")), plain);
+        assert_eq!(secrets_encryption(Distribution::K3s, None), plain);
     }
 }

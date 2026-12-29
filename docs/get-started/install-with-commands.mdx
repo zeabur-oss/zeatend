@@ -18,14 +18,14 @@ Download and check `zeatend` as in [Download Zeatend](install.mdx#download-zeate
 
 Zeatend reads `/etc/zeatend/config.yaml`. Without the file, it installs K3s with the defaults, so for K3s you can skip this step.
 
-For RKE2 or KubeSolo, write the file:
+For RKE2, write the file:
 
 ```sh
 sudo mkdir -p /etc/zeatend
 echo 'distribution: rke2' | sudo tee /etc/zeatend/config.yaml
 ```
 
-Replace `rke2` with `kubesolo` for KubeSolo. To reach the API server at a DNS name too, add it under `host.tlsSan`. [Configuration file](../reference/configuration.mdx) lists every setting.
+To reach the API server at a DNS name too, add it under `host.tlsSan`. [Configuration file](../reference/configuration.mdx) lists every setting.
 </Step>
 <Step>
 ### Check the plan

@@ -5,9 +5,9 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use zeatend_plan::cluster::{Distribution, IpFamily, Rancher};
+use zeatend_plan::cluster::{Distribution, IpFamily};
+use zeatend_plan::k3s;
 use zeatend_plan::plan::Facts;
-use zeatend_plan::{k3s, kubesolo};
 
 use crate::HostError;
 
@@ -67,28 +67,23 @@ fn host_hex() -> Result<String, HostError> {
     }
 }
 
-/// The name K3s, RKE2 or `KubeSolo` already gives this node: the `node-name` of its
+/// The name K3s or RKE2 already gives this node: the `node-name` of its
 /// configuration, else the subject of the kubelet's certificate. `root` prefixes every path.
 #[must_use]
 pub fn installed_node_name(root: &Path) -> Option<String> {
     let at = |path: &str| root.join(path.trim_start_matches('/'));
-    let configured = Rancher::ALL.into_iter().find_map(|d| {
-        rancher_config_files(root, d)
+    let configured = Distribution::ALL.into_iter().find_map(|d| {
+        config_files(root, d)
             .iter()
-            .filter_map(|f| rancher_node_name(f))
+            .filter_map(|f| configured_node_name(f))
             .next_back()
     });
     configured
-        .or_else(|| kubesolo_node_name(&at(kubesolo::CONFIG_FILE)))
         .or_else(|| {
-            [
-                Distribution::K3s,
-                Distribution::Rke2,
-                Distribution::KubeSolo,
-            ]
-            .into_iter()
-            .map(|d| d.layout().kubelet_cert)
-            .find_map(|cert| cert_node_name(&fs::read_to_string(at(cert)).ok()?))
+            Distribution::ALL
+                .into_iter()
+                .map(|d| d.layout().kubelet_cert)
+                .find_map(|cert| cert_node_name(&fs::read_to_string(at(cert)).ok()?))
         })
         .map(|name| name.trim().to_ascii_lowercase())
         .filter(|name| !name.is_empty())
@@ -98,24 +93,18 @@ pub fn installed_node_name(root: &Path) -> Option<String> {
 /// `service-cidr`; the last file that sets it wins, as the distributions read them.
 #[must_use]
 pub fn installed_service_family(root: &Path) -> Option<IpFamily> {
-    Rancher::ALL.into_iter().find_map(|d| {
-        rancher_config_files(root, d)
+    Distribution::ALL.into_iter().find_map(|d| {
+        config_files(root, d)
             .iter()
-            .filter_map(|f| Rancher::service_family(&fs::read_to_string(f).ok()?))
+            .filter_map(|f| Distribution::service_family(&fs::read_to_string(f).ok()?))
             .next_back()
     })
 }
 
 /// `config.yaml` of `distribution` under `root`, then its `config.yaml.d` drop-ins in the order
 /// the distribution reads them.
-fn rancher_config_files(root: &Path, distribution: Rancher) -> Vec<std::path::PathBuf> {
-    let dir = root.join(
-        distribution
-            .distribution()
-            .layout()
-            .config_dir
-            .trim_start_matches('/'),
-    );
+fn config_files(root: &Path, distribution: Distribution) -> Vec<std::path::PathBuf> {
+    let dir = root.join(distribution.layout().config_dir.trim_start_matches('/'));
     let mut drop_ins: Vec<_> = fs::read_dir(dir.join("config.yaml.d"))
         .into_iter()
         .flatten()
@@ -129,7 +118,7 @@ fn rancher_config_files(root: &Path, distribution: Rancher) -> Vec<std::path::Pa
         .collect()
 }
 
-fn rancher_node_name(path: &Path) -> Option<String> {
+fn configured_node_name(path: &Path) -> Option<String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "kebab-case")]
     struct NodeName {
@@ -137,11 +126,6 @@ fn rancher_node_name(path: &Path) -> Option<String> {
     }
     let config: NodeName = serde_saphyr::from_str(&fs::read_to_string(path).ok()?).ok()?;
     config.node_name
-}
-
-fn kubesolo_node_name(path: &Path) -> Option<String> {
-    let config: kubesolo::Config = serde_saphyr::from_str(&fs::read_to_string(path).ok()?).ok()?;
-    config.kubernetes.node_name
 }
 
 /// The node in a kubelet certificate's `system:node:<name>` subject.
@@ -410,24 +394,6 @@ mod tests {
             "service-cidr: 10.43.0.0/16,fd00:43::/112\n",
         );
         assert_eq!(installed_service_family(root), Some(IpFamily::V4));
-    }
-
-    #[test]
-    fn kubesolo_keeps_its_name_too() {
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path();
-        write(
-            root,
-            Distribution::KubeSolo.layout().kubelet_cert,
-            &cert("system:node:solo"),
-        );
-        assert_eq!(installed_node_name(root).as_deref(), Some("solo"));
-        write(
-            root,
-            kubesolo::CONFIG_FILE,
-            "kind: Config\nkubernetes:\n  nodeName: \"solo-2\"\n",
-        );
-        assert_eq!(installed_node_name(root).as_deref(), Some("solo-2"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 title: 安装集群和 Zeabur 开源版
-description: 在 Linux 服务器上下载 Zeatend，在安装界面装好 K3s、RKE2 或 KubeSolo，再安装 Zeabur 开源版。
+description: 在 Linux 服务器上下载 Zeatend，在安装界面装好 K3s 或 RKE2，再安装 Zeabur 开源版。
 ---
 
 照这一页做完，Linux 服务器上会运行 Zeatend 创建的 Kubernetes 集群，`zeatend doctor` 会报告集群运行正常。最后一步会链接到 Zeabur 开源版的安装文档。
@@ -33,16 +33,13 @@ npx skills add zeabur-oss/zeatend
 ## 开始前
 
 - **一台用 systemd 启动的 Linux 服务器**，架构为 x86-64 或 ARM64，能通过 `sudo` 获取 root 权限。内存、磁盘和端口要求见[支持的服务器](../reference/hosts.mdx)。
-- **服务器能访问 GitHub**。Zeatend 和各发行版都从 GitHub 下载。使用 KubeSolo 时，Zeatend 还会从 `dl.k8s.io` 下载 `kubectl`。服务器只能通过代理访问外网时，改按[在连不上 GitHub 的服务器上安装](without-github.mdx)操作。
+- **服务器能访问 GitHub**。Zeatend 和各发行版都从 GitHub 下载。服务器只能通过代理访问外网时，改按[在连不上 GitHub 的服务器上安装](without-github.mdx)操作。
 - **选好发行版：**
 
   | 发行版 | 适用场景 | 内存 |
   | --- | --- | --- |
   | K3s（默认） | 一台服务器，之后可添加工作节点或服务器节点 | 至少 1900 MiB |
   | RKE2 | 三台或更多服务器，一台停机后集群仍能运行 | 比 K3s 更多；内存不足时，`zeatend plan` 会警告 |
-  | KubeSolo | 一台小型服务器，不会添加其他节点 | 至少 1400 MiB |
-
-  KubeSolo 不执行网络策略（见 [KubeSolo 的 CNI 说明](https://github.com/portainer/kubesolo/blob/v1.3.0/docs/configuration/cni.md)），所以 Zeabur 开源版在 KubeSolo 上无法隔离项目。项目之间需要隔离时，请选择 K3s 或 RKE2。
 
 <Steps>
 <Step>
@@ -88,13 +85,13 @@ sudo zeatend
 
 第一个界面是**服务器**。上半部分是这台服务器的主机名、系统、CPU、内存和地址。
 
-在**选择要安装的 Kubernetes** 中用上下键选择 K3s、RKE2 或 KubeSolo，每个选项都写明适用情况。不确定就选 K3s。
+在**选择要安装的 Kubernetes** 中用上下键选择 K3s 或 RKE2，每个选项都写明适用情况。不确定就选 K3s。
 
 **主机检查**列出每项检查的结果。需要注意的项目会写出处理方法，不会阻止安装。有项目失败时，按 Enter 不会继续：按该行的说明修复，再运行一次 `sudo zeatend`。
 
 按 Enter 继续。
 
-![服务器界面：主机信息、K3s、RKE2 或 KubeSolo 的选项，以及主机检查](../../screens/80x24/zh_CN-server.svg)
+![服务器界面：主机信息、K3s 或 RKE2 的选项，以及主机检查](../../screens/80x24/zh_CN-server.svg)
 </Step>
 <Step>
 ### 填写地址
@@ -142,14 +139,14 @@ sudo zeatend
 sudo zeatend doctor
 ```
 
-`doctor` 会再次运行主机检查，再检查服务、API 服务器、安装记录、节点、kubelet 为系统预留的内存；使用 K3s 和 RKE2 时，还会检查机密变量是否加密存储。每行非 `ok` 的结果都会给出要运行的命令。所有检查通过时，退出码为 0；有警告时为 1；有失败时为 2。
+`doctor` 会再次运行主机检查，再检查服务、API 服务器、安装记录、节点、kubelet 为系统预留的内存，以及机密变量是否加密存储。每行非 `ok` 的结果都会给出要运行的命令。所有检查通过时，退出码为 0；有警告时为 1；有失败时为 2。
 </Step>
 <Step>
 ### 安装 Zeabur 开源版
 
 使用 K3s 时，打开 Zeabur 开源版的[用 Zeatend 安装](https://oss.zeabur.com/zh-CN/docs/zeabur/install/one-command/)，从**让集群信任登录**这一步继续。该步骤会向 `/etc/zeatend/config.yaml` 添加 `apiServer.authenticationConfig`，让 API 服务器接受 Zeabur Identity 的登录，再次运行 `zeatend apply`，然后用一条 `helm install` 安装 Zeabur 开源版。
 
-使用 RKE2 或 KubeSolo 时，见[将 Zeabur 开源版安装到已有集群](https://oss.zeabur.com/zh-CN/docs/zeabur/install/existing-cluster/)。
+使用 RKE2 时，见[将 Zeabur 开源版安装到已有集群](https://oss.zeabur.com/zh-CN/docs/zeabur/install/existing-cluster/)。
 </Step>
 </Steps>
 

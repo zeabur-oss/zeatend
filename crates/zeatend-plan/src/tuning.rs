@@ -15,11 +15,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cluster::{Distribution, Rancher};
+use crate::cluster::Distribution;
 use crate::size::{MIB, from_mib, to_mib};
 
 /// The memory preset of a K3s server, `memory.preset` in the configuration. Without one, the
-/// host's size picks [`Self::Small`] or [`Self::Medium`]. Other distributions take none.
+/// host's size picks [`Self::Small`] or [`Self::Medium`]. RKE2 takes none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(
     tag = "preset",
@@ -177,8 +177,8 @@ pub fn serialize_preset_in_bytes<S: serde::Serializer>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostTuning {
-    /// The kubelet's reserves and eviction thresholds; `None` where zeatend sets none.
-    pub kubelet: Option<KubeletReserves>,
+    /// The kubelet's reserves and eviction thresholds.
+    pub kubelet: KubeletReserves,
     /// The `GOMEMLIMIT` of the server process in bytes; `None` where zeatend sets none.
     pub gomemlimit_bytes: Option<u64>,
     /// The `MemoryHigh` of the server's unit in bytes; `None` where zeatend sets none.
@@ -223,12 +223,12 @@ const K3S_LARGE_MIB: u64 = 3072;
 /// K3s on a host with more than 4 GiB: `k3s server` and containerd at idle, 1530 MiB, and the same
 /// figure for `GOMEMLIMIT`, so the reserve and the process agree.
 const K3S_MEDIUM: HostTuning = HostTuning {
-    kubelet: Some(KubeletReserves {
+    kubelet: KubeletReserves {
         system_bytes: from_mib(OS_IDLE_MIB),
         kube_bytes: from_mib(1530),
         eviction_hard_bytes: from_mib(EVICTION_HARD_MIB),
         eviction_soft_bytes: Some(from_mib(EVICTION_SOFT_MIB)),
-    }),
+    },
     gomemlimit_bytes: Some(from_mib(1530)),
     memory_high_bytes: None,
 };
@@ -236,25 +236,21 @@ const K3S_MEDIUM: HostTuning = HostTuning {
 /// K3s on a 2 CPU host with 2 GiB or 4 GiB, as measured. The soft threshold is off: on 2 GiB it
 /// would evict pods that fit.
 const K3S_SMALL: HostTuning = HostTuning {
-    kubelet: Some(KubeletReserves {
+    kubelet: KubeletReserves {
         system_bytes: from_mib(OS_IDLE_MIB),
         kube_bytes: from_mib(100),
         eviction_hard_bytes: from_mib(EVICTION_HARD_MIB),
         eviction_soft_bytes: None,
-    }),
+    },
     gomemlimit_bytes: Some(from_mib(600)),
     memory_high_bytes: None,
 };
-
-/// The `GOMEMLIMIT` of `KubeSolo` on a 1 CPU host with 1.5 GiB, as measured.
-const KUBESOLO_GOMEMLIMIT_MIB: u64 = 500;
 
 impl HostTuning {
     /// The tuning of `distribution` with `preset`.
     ///
     /// RKE2 runs its control plane as static pods, whose requests the scheduler counts already,
-    /// so it keeps the same reserves on every host and gets no `GOMEMLIMIT`. `KubeSolo` gets only
-    /// `GOMEMLIMIT`. Neither takes a preset.
+    /// so it keeps the same reserves on every host, gets no `GOMEMLIMIT` and takes no preset.
     #[must_use]
     pub const fn new(distribution: Distribution, preset: MemoryPreset) -> Self {
         match (distribution, preset) {
@@ -271,18 +267,13 @@ impl HostTuning {
                 },
             ) => Self::budget(kube_reserved_mib, gomemlimit_mib),
             (Distribution::Rke2, _) => Self {
-                kubelet: Some(KubeletReserves {
+                kubelet: KubeletReserves {
                     system_bytes: from_mib(OS_IDLE_MIB),
-                    kube_bytes: from_mib(Rancher::RKE2_KUBE_RESERVED_MIB),
+                    kube_bytes: from_mib(Distribution::RKE2_KUBE_RESERVED_MIB),
                     eviction_hard_bytes: from_mib(EVICTION_HARD_MIB),
                     eviction_soft_bytes: Some(from_mib(EVICTION_SOFT_MIB)),
-                }),
+                },
                 gomemlimit_bytes: None,
-                memory_high_bytes: None,
-            },
-            (Distribution::KubeSolo, _) => Self {
-                kubelet: None,
-                gomemlimit_bytes: Some(from_mib(KUBESOLO_GOMEMLIMIT_MIB)),
                 memory_high_bytes: None,
             },
         }
@@ -291,12 +282,12 @@ impl HostTuning {
     /// K3s with `budget_mib` MiB for its unit: `kube-reserved` and `MemoryHigh`.
     const fn budget(budget_mib: u64, gomemlimit_mib: u64) -> Self {
         Self {
-            kubelet: Some(KubeletReserves {
+            kubelet: KubeletReserves {
                 system_bytes: from_mib(OS_IDLE_MIB),
                 kube_bytes: from_mib(budget_mib),
                 eviction_hard_bytes: from_mib(EVICTION_HARD_MIB),
                 eviction_soft_bytes: Some(from_mib(EVICTION_SOFT_MIB)),
-            }),
+            },
             gomemlimit_bytes: Some(from_mib(gomemlimit_mib)),
             memory_high_bytes: Some(from_mib(budget_mib)),
         }
@@ -407,18 +398,18 @@ mod tests {
 
     #[test]
     fn k3s_at_2_4_8_and_16_gib() {
-        let small = Some(KubeletReserves {
+        let small = KubeletReserves {
             system_bytes: 350 * MIB,
             kube_bytes: 100 * MIB,
             eviction_hard_bytes: 200 * MIB,
             eviction_soft_bytes: None,
-        });
-        let standard = Some(KubeletReserves {
+        };
+        let standard = KubeletReserves {
             system_bytes: 350 * MIB,
             kube_bytes: 1530 * MIB,
             eviction_hard_bytes: 200 * MIB,
             eviction_soft_bytes: Some(400 * MIB),
-        });
+        };
         for (gib, kubelet, limit) in [
             (2, small, 600),
             (4, small, 600),
@@ -432,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn rke2_keeps_its_reserves_on_every_tier_and_kubesolo_gets_only_gomemlimit() {
+    fn rke2_keeps_its_reserves_on_every_tier_and_gets_no_gomemlimit() {
         assert_eq!(
             HostTuning::new(Distribution::Rke2, MemoryPreset::Small),
             HostTuning::new(Distribution::Rke2, MemoryPreset::Medium)
@@ -441,14 +432,6 @@ mod tests {
             HostTuning::new(Distribution::Rke2, MemoryPreset::Small).gomemlimit_bytes,
             None
         );
-        for tier in [MemoryPreset::Small, MemoryPreset::Medium] {
-            let solo = HostTuning::new(Distribution::KubeSolo, tier);
-            assert_eq!(solo.kubelet, None);
-            assert_eq!(
-                solo.environment().as_deref(),
-                Some("Environment=GOMEMLIMIT=500MiB\n")
-            );
-        }
     }
 
     #[test]
@@ -461,7 +444,7 @@ mod tests {
             },
         ] {
             let tuning = HostTuning::new(Distribution::K3s, preset);
-            let kube = tuning.kubelet.unwrap().kube_bytes;
+            let kube = tuning.kubelet.kube_bytes;
             assert_eq!(tuning.memory_high_bytes, Some(kube), "{preset:?}");
             let limit = tuning.gomemlimit_bytes.unwrap();
             assert!(
@@ -505,8 +488,7 @@ mod tests {
         let tuning = HostTuning::new(Distribution::K3s, custom);
         assert_eq!(tuning.gomemlimit_bytes, Some(large + 1000 * MIB));
         assert!(
-            (large + 1000 * MIB) * 10 / 9 + K3S_CONTAINERD_MIB * MIB
-                <= tuning.kubelet.unwrap().kube_bytes
+            (large + 1000 * MIB) * 10 / 9 + K3S_CONTAINERD_MIB * MIB <= tuning.kubelet.kube_bytes
         );
     }
 

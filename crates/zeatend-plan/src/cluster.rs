@@ -1,12 +1,11 @@
-//! The Kubernetes distributions: `KubeSolo`, K3s and RKE2, and the host files K3s and RKE2 share.
+//! The Kubernetes distributions, K3s and RKE2, and the host files they share.
 //!
 //! RKE2's server is K3s's, so both read the same keys from `/etc/rancher/<name>/config.yaml`, then
 //! `config.yaml.d/*.yaml` in name order. K3s is one process with `SQLite`, or with embedded etcd
 //! when the first server sets `cluster-init`; then more servers can join. RKE2 runs the control
 //! plane as static pods with etcd. With etcd, three servers keep the control plane up when one
 //! fails. K3s runs its packaged flannel VXLAN and the kube-router policy controller;
-//! RKE2 brings Canal, Calico's policy engine on flannel. `KubeSolo` is one node with no workers,
-//! for hosts with little memory.
+//! RKE2 brings Canal, Calico's policy engine on flannel.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::authentication::ApiServer;
 use crate::config::{Component, Role};
-use crate::pins::{K3S, KUBESOLO, RKE2};
+use crate::pins::{K3S, RKE2};
 use crate::size::to_mib;
 use crate::tuning::{HostTuning, MemoryPreset};
 use crate::uninstall::{Remove, parent};
@@ -30,115 +29,12 @@ use crate::{PlanError, ports};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Distribution {
-    /// `KubeSolo`: one node and no workers, for a host with little memory.
-    #[serde(rename = "kubesolo")]
-    KubeSolo,
     /// K3s, hardened like RKE2's `cis` profile, with flannel VXLAN and kube-router. Workers, and
     /// more servers when the first one runs etcd.
     #[default]
     K3s,
     /// RKE2 with its `cis` profile and Canal. Servers and workers.
     Rke2,
-}
-
-impl Distribution {
-    /// Its name in configuration files.
-    #[must_use]
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::KubeSolo => "kubesolo",
-            Self::K3s => "k3s",
-            Self::Rke2 => "rke2",
-        }
-    }
-
-    /// Its name for people.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::KubeSolo => "KubeSolo",
-            Self::K3s => "K3s",
-            Self::Rke2 => "RKE2",
-        }
-    }
-
-    /// Where it keeps its files.
-    #[must_use]
-    pub const fn layout(self) -> &'static Layout {
-        match self {
-            Self::KubeSolo => &KUBESOLO_LAYOUT,
-            Self::K3s => &K3S_LAYOUT,
-            Self::Rke2 => &RKE2_LAYOUT,
-        }
-    }
-
-    /// How the distribution packages `component`; `None` when it does not package it.
-    #[must_use]
-    pub const fn packaged(self, component: Component) -> Option<Packaged> {
-        let (manifest, setting, item) = match (self, component) {
-            (Self::K3s, Component::Traefik) => ("traefik", Setting::Disable, "traefik"),
-            (Self::K3s, Component::MetricsServer) => {
-                ("metrics-server", Setting::Disable, "metrics-server")
-            }
-            (Self::K3s, Component::LocalStorage) => {
-                ("local-storage", Setting::Disable, "local-storage")
-            }
-            // RKE2 chooses its ingress controller, and `traefik` is not an item of `disable`.
-            (Self::Rke2, Component::Traefik) => {
-                ("rke2-traefik", Setting::IngressController, "none")
-            }
-            (Self::Rke2, Component::MetricsServer) => (
-                "rke2-metrics-server",
-                Setting::Disable,
-                "rke2-metrics-server",
-            ),
-            (Self::Rke2, Component::LocalStorage) | (Self::KubeSolo, _) => return None,
-        };
-        Some(Packaged {
-            manifest,
-            setting,
-            item,
-        })
-    }
-
-    /// K3s or RKE2, which take workers and share a server; `None` for `KubeSolo`.
-    #[must_use]
-    pub const fn rancher(self) -> Option<Rancher> {
-        match self {
-            Self::KubeSolo => None,
-            Self::K3s => Some(Rancher::K3s),
-            Self::Rke2 => Some(Rancher::Rke2),
-        }
-    }
-
-    /// The pinned release.
-    #[must_use]
-    pub const fn pinned_version(self) -> &'static str {
-        match self {
-            Self::KubeSolo => KUBESOLO.version,
-            Self::K3s => K3S.version,
-            Self::Rke2 => RKE2.version,
-        }
-    }
-
-    /// The Kubernetes minor of the pinned release.
-    #[must_use]
-    pub const fn kubernetes(self) -> &'static str {
-        match self {
-            Self::KubeSolo => KUBESOLO.kubernetes,
-            Self::K3s => K3S.kubernetes,
-            Self::Rke2 => RKE2.kubernetes,
-        }
-    }
-}
-
-impl From<Rancher> for Distribution {
-    fn from(rancher: Rancher) -> Self {
-        match rancher {
-            Rancher::K3s => Self::K3s,
-            Rancher::Rke2 => Self::Rke2,
-        }
-    }
 }
 
 /// What a node or the server uses a port for. Serialized as a camelCase key; an interface words
@@ -162,12 +58,6 @@ pub enum PortUse {
     ServiceLbHttp,
     /// HTTPS ingress: `ServiceLB` holds it on every node for a `LoadBalancer` Service.
     ServiceLbHttps,
-    /// HTTP ingress: `KubeSolo` gives a `LoadBalancer` Service this host's address.
-    KubeSoloHttp,
-    /// HTTPS ingress: `KubeSolo` gives a `LoadBalancer` Service this host's address.
-    KubeSoloHttps,
-    /// `KubeSolo`'s node-assignment webhook.
-    KubeSoloWebhook,
     /// flannel's VXLAN, between pods on different K3s nodes.
     FlannelVxlan,
     /// Canal's VXLAN, between pods on different RKE2 nodes.
@@ -184,24 +74,13 @@ pub enum IpFamily {
     V6,
 }
 
-/// K3s or RKE2: the distributions that run the same server, take workers and read
-/// `/etc/rancher/<name>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Rancher {
-    /// K3s.
-    K3s,
-    /// RKE2.
-    Rke2,
-}
-
 /// Where a distribution keeps its files and what it runs as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layout {
-    /// The systemd unit of a server, or of `KubeSolo`.
+    /// The systemd unit of a server.
     pub server_unit: &'static str,
-    /// The systemd unit of a worker; `None` when the distribution takes no workers.
-    pub agent_unit: Option<&'static str>,
+    /// The systemd unit of a worker.
+    pub agent_unit: &'static str,
     /// The distribution's binary.
     pub binary: &'static str,
     /// Its configuration directory.
@@ -216,97 +95,12 @@ pub struct Layout {
     pub admin_kubeconfig: &'static str,
     /// The kubelet's client certificate, whose subject names the node.
     pub kubelet_cert: &'static str,
-    /// The kubeconfig zeatend writes for the person's own computer; `None` when the admin
-    /// kubeconfig serves.
-    pub kubeconfig: Option<&'static str>,
-    /// The distribution's uninstall of a server; `None` when zeatend removes it itself.
-    pub server_uninstall: Option<&'static str>,
+    /// The distribution's uninstall of a server.
+    pub server_uninstall: &'static str,
     /// The distribution's uninstall of a worker.
-    pub agent_uninstall: Option<&'static str>,
+    pub agent_uninstall: &'static str,
     /// Stops the distribution, its containers and their mounts.
-    pub killall: Option<&'static str>,
-    /// The volumes of the distribution's local-path provisioner.
-    pub local_path: Option<&'static str>,
-}
-
-impl Layout {
-    /// The systemd unit of a node with `role`. `KubeSolo` has servers only.
-    #[must_use]
-    pub const fn unit(&self, role: Role) -> &'static str {
-        match (role, self.agent_unit) {
-            (Role::Worker, Some(unit)) => unit,
-            _ => self.server_unit,
-        }
-    }
-
-    /// The distribution's uninstall of a node with `role`.
-    #[must_use]
-    pub const fn uninstall(&self, role: Role) -> Option<&'static str> {
-        match role {
-            Role::Server => self.server_uninstall,
-            Role::Worker => self.agent_uninstall,
-        }
-    }
-}
-
-const K3S_LAYOUT: Layout = Layout {
-    server_unit: "k3s",
-    agent_unit: Some("k3s-agent"),
-    binary: crate::k3s::BINARY,
-    config_dir: "/etc/rancher/k3s",
-    data_dir: "/var/lib/rancher/k3s",
-    state_dir: RANCHER_STATE_DIR,
-    kubectl: "/var/lib/rancher/k3s/data/current/bin/kubectl",
-    admin_kubeconfig: "/etc/rancher/k3s/k3s.yaml",
-    kubelet_cert: "/var/lib/rancher/k3s/agent/client-kubelet.crt",
-    kubeconfig: None,
-    server_uninstall: Some("/usr/local/bin/k3s-uninstall.sh"),
-    agent_uninstall: Some("/usr/local/bin/k3s-agent-uninstall.sh"),
-    killall: Some("/usr/local/bin/k3s-killall.sh"),
-    local_path: Some("/var/lib/rancher/k3s/storage"),
-};
-
-const RKE2_LAYOUT: Layout = Layout {
-    server_unit: "rke2-server",
-    agent_unit: Some("rke2-agent"),
-    binary: "/usr/local/bin/rke2",
-    config_dir: "/etc/rancher/rke2",
-    data_dir: "/var/lib/rancher/rke2",
-    state_dir: RANCHER_STATE_DIR,
-    kubectl: "/var/lib/rancher/rke2/bin/kubectl",
-    admin_kubeconfig: "/etc/rancher/rke2/rke2.yaml",
-    kubelet_cert: "/var/lib/rancher/rke2/agent/client-kubelet.crt",
-    kubeconfig: None,
-    // From RKE2's tarball, unpacked into `rke2::PREFIX`.
-    server_uninstall: Some("/usr/local/bin/rke2-uninstall.sh"),
-    agent_uninstall: Some("/usr/local/bin/rke2-uninstall.sh"),
-    killall: Some("/usr/local/bin/rke2-killall.sh"),
-    local_path: None,
-};
-
-const KUBESOLO_LAYOUT: Layout = Layout {
-    server_unit: "kubesolo",
-    agent_unit: None,
-    binary: "/usr/local/bin/kubesolo",
-    config_dir: "/etc/kubesolo",
-    data_dir: "/var/lib/kubesolo",
-    state_dir: "/var/lib/zeatend",
-    kubectl: "/var/lib/zeatend/bin/kubectl",
-    admin_kubeconfig: "/var/lib/kubesolo/pki/admin/admin.kubeconfig",
-    kubelet_cert: "/var/lib/kubesolo/pki/kubelet/kubelet.crt",
-    kubeconfig: Some(crate::kubesolo::KUBECONFIG),
-    server_uninstall: None,
-    agent_uninstall: None,
-    killall: None,
-    local_path: Some("/var/lib/kubesolo/local-path-storage"),
-};
-
-/// zeatend's downloads and install record on K3s and RKE2.
-const RANCHER_STATE_DIR: &str = "/var/lib/rancher/zeatend";
-
-/// The files only K3s and RKE2 have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RancherPaths {
+    pub killall: &'static str,
     /// Archives the distribution imports into containerd on every start.
     pub images_dir: &'static str,
     /// The join token of a joining node, mode 0600.
@@ -324,7 +118,39 @@ pub struct RancherPaths {
     pub kubelet_drop_in: &'static str,
 }
 
-const K3S_PATHS: RancherPaths = RancherPaths {
+impl Layout {
+    /// The systemd unit of a node with `role`.
+    #[must_use]
+    pub const fn unit(&self, role: Role) -> &'static str {
+        match role {
+            Role::Server => self.server_unit,
+            Role::Worker => self.agent_unit,
+        }
+    }
+
+    /// The distribution's uninstall of a node with `role`.
+    #[must_use]
+    pub const fn uninstall(&self, role: Role) -> &'static str {
+        match role {
+            Role::Server => self.server_uninstall,
+            Role::Worker => self.agent_uninstall,
+        }
+    }
+}
+
+const K3S_LAYOUT: Layout = Layout {
+    server_unit: "k3s",
+    agent_unit: "k3s-agent",
+    binary: crate::k3s::BINARY,
+    config_dir: "/etc/rancher/k3s",
+    data_dir: "/var/lib/rancher/k3s",
+    state_dir: STATE_DIR,
+    kubectl: "/var/lib/rancher/k3s/data/current/bin/kubectl",
+    admin_kubeconfig: "/etc/rancher/k3s/k3s.yaml",
+    kubelet_cert: "/var/lib/rancher/k3s/agent/client-kubelet.crt",
+    server_uninstall: "/usr/local/bin/k3s-uninstall.sh",
+    agent_uninstall: "/usr/local/bin/k3s-agent-uninstall.sh",
+    killall: "/usr/local/bin/k3s-killall.sh",
     images_dir: "/var/lib/rancher/k3s/agent/images",
     join_token_file: "/etc/rancher/k3s/zeatend-join-token",
     server_token_file: "/var/lib/rancher/k3s/server/token",
@@ -334,7 +160,20 @@ const K3S_PATHS: RancherPaths = RancherPaths {
     kubelet_drop_in: "/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-zeatend.conf",
 };
 
-const RKE2_PATHS: RancherPaths = RancherPaths {
+const RKE2_LAYOUT: Layout = Layout {
+    server_unit: "rke2-server",
+    agent_unit: "rke2-agent",
+    binary: "/usr/local/bin/rke2",
+    config_dir: "/etc/rancher/rke2",
+    data_dir: "/var/lib/rancher/rke2",
+    state_dir: STATE_DIR,
+    kubectl: "/var/lib/rancher/rke2/bin/kubectl",
+    admin_kubeconfig: "/etc/rancher/rke2/rke2.yaml",
+    kubelet_cert: "/var/lib/rancher/rke2/agent/client-kubelet.crt",
+    // From RKE2's tarball, unpacked into `rke2::PREFIX`.
+    server_uninstall: "/usr/local/bin/rke2-uninstall.sh",
+    agent_uninstall: "/usr/local/bin/rke2-uninstall.sh",
+    killall: "/usr/local/bin/rke2-killall.sh",
     images_dir: "/var/lib/rancher/rke2/agent/images",
     join_token_file: "/etc/rancher/rke2/zeatend-join-token",
     server_token_file: "/var/lib/rancher/rke2/server/token",
@@ -343,6 +182,9 @@ const RKE2_PATHS: RancherPaths = RancherPaths {
     sysctl_file: "/etc/sysctl.d/60-rke2-cis.conf",
     kubelet_drop_in: "/var/lib/rancher/rke2/agent/etc/kubelet.conf.d/50-zeatend.conf",
 };
+
+/// zeatend's downloads and install record.
+const STATE_DIR: &str = "/var/lib/rancher/zeatend";
 
 /// containerd's `AppArmor` profile for containers, under the name containerd gives it.
 pub const APPARMOR_PROFILE: &str = "/etc/apparmor.d/cri-containerd.apparmor.d";
@@ -425,28 +267,84 @@ const RKE2_STATIC_PODS_REQUEST_MIB: u64 =
 /// rke2-coredns and its autoscaler.
 const RKE2_COREDNS_REQUEST_MIB: u64 = 144;
 /// The least memory K3s needs: a 2 GiB host, less what the kernel and firmware keep, with the
-/// reserves of [`MemoryPreset::Small`]. Below it, only `KubeSolo` fits.
+/// reserves of [`MemoryPreset::Small`].
 const K3S_MIN_MEMORY_MIB: u64 = 1900;
 
-impl Rancher {
+impl Distribution {
     /// Both, in the order an interface lists them.
     pub const ALL: [Self; 2] = [Self::K3s, Self::Rke2];
 
-    /// The same distribution.
+    /// Its name in configuration files.
     #[must_use]
-    pub const fn distribution(self) -> Distribution {
+    pub const fn id(self) -> &'static str {
         match self {
-            Self::K3s => Distribution::K3s,
-            Self::Rke2 => Distribution::Rke2,
+            Self::K3s => "k3s",
+            Self::Rke2 => "rke2",
         }
     }
 
-    /// The files only K3s and RKE2 have.
+    /// Its name for people.
     #[must_use]
-    pub const fn paths(self) -> &'static RancherPaths {
+    pub const fn title(self) -> &'static str {
         match self {
-            Self::K3s => &K3S_PATHS,
-            Self::Rke2 => &RKE2_PATHS,
+            Self::K3s => "K3s",
+            Self::Rke2 => "RKE2",
+        }
+    }
+
+    /// Where it keeps its files.
+    #[must_use]
+    pub const fn layout(self) -> &'static Layout {
+        match self {
+            Self::K3s => &K3S_LAYOUT,
+            Self::Rke2 => &RKE2_LAYOUT,
+        }
+    }
+
+    /// How the distribution packages `component`; `None` when it does not package it.
+    #[must_use]
+    pub const fn packaged(self, component: Component) -> Option<Packaged> {
+        let (manifest, setting, item) = match (self, component) {
+            (Self::K3s, Component::Traefik) => ("traefik", Setting::Disable, "traefik"),
+            (Self::K3s, Component::MetricsServer) => {
+                ("metrics-server", Setting::Disable, "metrics-server")
+            }
+            (Self::K3s, Component::LocalStorage) => {
+                ("local-storage", Setting::Disable, "local-storage")
+            }
+            // RKE2 chooses its ingress controller, and `traefik` is not an item of `disable`.
+            (Self::Rke2, Component::Traefik) => {
+                ("rke2-traefik", Setting::IngressController, "none")
+            }
+            (Self::Rke2, Component::MetricsServer) => (
+                "rke2-metrics-server",
+                Setting::Disable,
+                "rke2-metrics-server",
+            ),
+            (Self::Rke2, Component::LocalStorage) => return None,
+        };
+        Some(Packaged {
+            manifest,
+            setting,
+            item,
+        })
+    }
+
+    /// The pinned release.
+    #[must_use]
+    pub const fn pinned_version(self) -> &'static str {
+        match self {
+            Self::K3s => K3S.version,
+            Self::Rke2 => RKE2.version,
+        }
+    }
+
+    /// The Kubernetes minor of the pinned release.
+    #[must_use]
+    pub const fn kubernetes(self) -> &'static str {
+        match self {
+            Self::K3s => K3S.kubernetes,
+            Self::Rke2 => RKE2.kubernetes,
         }
     }
 
@@ -481,11 +379,9 @@ impl Rancher {
 
     /// The kubelet's arguments. With the reserves, the pods' cgroup ends short of the OS and the
     /// distribution, so memory running out kills or evicts a pod, and not `k3s-server`. A worker
-    /// has no control plane and reserves only the OS. Empty when `tuning` has no reserves.
+    /// has no control plane and reserves only the OS.
     pub(crate) fn kubelet_args(tuning: &HostTuning, server: bool) -> Vec<String> {
-        let Some(reserves) = tuning.kubelet else {
-            return Vec::new();
-        };
+        let reserves = tuning.kubelet;
         let mut args: Vec<String> = KUBELET_ARGS.iter().map(|&a| a.to_owned()).collect();
         args.push(format!(
             "system-reserved=memory={}Mi",
@@ -520,13 +416,9 @@ impl Rancher {
             Self::K3s => K3S_MIN_MEMORY_MIB,
             Self::Rke2 => {
                 let own_pods = RKE2_STATIC_PODS_REQUEST_MIB + RKE2_COREDNS_REQUEST_MIB;
-                match HostTuning::new(Distribution::Rke2, MemoryPreset::Small).kubelet {
-                    Some(r) => {
-                        let kept = to_mib(r.system_bytes + r.kube_bytes + r.eviction_hard_bytes);
-                        (own_pods + kept).div_ceil(100) * 100
-                    }
-                    None => own_pods,
-                }
+                let r = HostTuning::new(self, MemoryPreset::Small).kubelet;
+                let kept = to_mib(r.system_bytes + r.kube_bytes + r.eviction_hard_bytes);
+                (own_pods + kept).div_ceil(100) * 100
             }
         }
     }
@@ -590,7 +482,7 @@ impl Rancher {
     /// (<https://docs.k3s.io/installation/configuration#kubelet-configuration-files>).
     fn kubelet_drop_in(self) -> Result<HostFile, PlanError> {
         HostFile::yaml(
-            self.paths().kubelet_drop_in.to_owned(),
+            self.layout().kubelet_drop_in.to_owned(),
             "# Written by zeatend; `zeatend apply` writes it again.\n",
             &KubeletDropIn::default(),
         )
@@ -622,7 +514,7 @@ impl Rancher {
         let path = self.servicelb_policy_path();
         let header = format!(
             "# Written by zeatend; {} applies it on every start.\n",
-            self.distribution().title()
+            self.title()
         );
         manifest(path, &header, &[policy])
     }
@@ -651,12 +543,12 @@ impl Rancher {
     #[must_use]
     pub fn sysctl(self) -> HostFile {
         HostFile {
-            path: self.paths().sysctl_file.to_owned(),
+            path: self.layout().sysctl_file.to_owned(),
             mode: 0o644,
             content: format!(
                 "# Written by zeatend: the kernel parameters {} requires.\n\
                  vm.panic_on_oom=0\nvm.overcommit_memory=1\nkernel.panic=10\nkernel.panic_on_oops=1\n",
-                self.distribution().title()
+                self.title()
             ),
         }
     }
@@ -669,7 +561,7 @@ impl Rancher {
     pub fn join_file(self, server: &str) -> Result<HostFile, PlanError> {
         RancherConfig {
             server: Some(server.to_owned()),
-            token_file: Some(self.paths().join_token_file),
+            token_file: Some(self.layout().join_token_file),
             ..RancherConfig::default()
         }
         .file(self.join_path())
@@ -694,7 +586,7 @@ impl Rancher {
     pub fn node_name_path(self) -> String {
         format!(
             "{}/config.yaml.d/15-node-name.yaml",
-            self.distribution().layout().config_dir
+            self.layout().config_dir
         )
     }
 
@@ -863,33 +755,27 @@ impl Rancher {
     /// Where [`Self::node_ip_file`] goes.
     #[must_use]
     pub fn node_ip_path(self) -> String {
-        format!(
-            "{}/config.yaml.d/20-node-ip.yaml",
-            self.distribution().layout().config_dir
-        )
+        format!("{}/config.yaml.d/20-node-ip.yaml", self.layout().config_dir)
     }
 
     /// Where [`Self::join_file`] goes.
     #[must_use]
     pub fn join_path(self) -> String {
-        format!(
-            "{}/config.yaml.d/10-join.yaml",
-            self.distribution().layout().config_dir
-        )
+        format!("{}/config.yaml.d/10-join.yaml", self.layout().config_dir)
     }
 
     /// What zeatend leaves on every node of this distribution, and on every
     /// server. Each distribution's `footprint` adds its own files.
     pub(crate) fn footprint(self, role: Role, joined: bool) -> Vec<Remove> {
-        let layout = self.distribution().layout();
+        let layout = self.layout();
         let mut paths = vec![
             layout.state_dir.to_owned(),
-            self.paths().sysctl_file.to_owned(),
+            layout.sysctl_file.to_owned(),
             INOTIFY_SYSCTL_FILE.to_owned(),
             format!("{}/config.yaml", layout.config_dir),
             self.node_name_path(),
             self.node_ip_path(),
-            self.paths().kubelet_drop_in.to_owned(),
+            layout.kubelet_drop_in.to_owned(),
             KUBELET_LOGIND_CONF.to_owned(),
             APPARMOR_PROFILE.to_owned(),
             crate::longhorn::MODULES_FILE.to_owned(),
@@ -899,12 +785,12 @@ impl Rancher {
             paths.push(self.servicelb_policy_path());
         }
         if joined {
-            paths.extend([self.join_path(), self.paths().join_token_file.to_owned()]);
+            paths.extend([self.join_path(), layout.join_token_file.to_owned()]);
         }
         paths
             .into_iter()
             .map(Remove::Tree)
-            .chain(crate::registry::footprint(self.distribution(), role))
+            .chain(crate::registry::footprint(self, role))
             .chain([Remove::EmptyDir(parent(layout.state_dir))])
             .collect()
     }
@@ -1274,16 +1160,16 @@ pub struct HelmChart {
 /// changes when the component is turned on again.
 #[must_use]
 pub fn left_to_remove(
-    rancher: Rancher,
+    distribution: Distribution,
     disable: &[Component],
     addons: &[Addon],
     charts: &[HelmChart],
     exists: impl Fn(&str) -> bool,
 ) -> Vec<String> {
-    let manifests = rancher.manifests_dir();
+    let manifests = distribution.manifests_dir();
     let names: Vec<&str> = disable
         .iter()
-        .filter_map(|c| Some(Distribution::from(rancher).packaged(*c)?.manifest))
+        .filter_map(|c| Some(distribution.packaged(*c)?.manifest))
         .collect();
     let name = |metadata: &ObjectMeta| metadata.name.clone().unwrap_or_default();
     let addons = addons.iter().filter(|addon| {
@@ -1443,8 +1329,8 @@ mod tests {
 
     #[test]
     fn servers_and_workers_stop_their_pods_when_the_host_shuts_down() {
-        for rancher in Rancher::ALL {
-            let tuning = HostTuning::new(rancher.into(), MemoryPreset::Medium);
+        for distribution in Distribution::ALL {
+            let tuning = HostTuning::new(distribution, MemoryPreset::Medium);
             let options = Options {
                 tls_san: Vec::new(),
                 tuning,
@@ -1454,12 +1340,12 @@ mod tests {
                 api_server: ApiServer::default(),
             };
             for files in [
-                rancher.server_files(&options).unwrap(),
-                rancher.agent_files(&tuning).unwrap(),
+                distribution.server_files(&options).unwrap(),
+                distribution.agent_files(&tuning).unwrap(),
             ] {
                 let file = files
                     .iter()
-                    .find(|f| f.path == rancher.paths().kubelet_drop_in)
+                    .find(|f| f.path == distribution.layout().kubelet_drop_in)
                     .unwrap();
                 assert_eq!(
                     std::path::Path::new(&file.path).extension(),
@@ -1475,8 +1361,8 @@ mod tests {
 
     #[test]
     fn a_server_gets_the_servicelb_policy_as_a_manifest() {
-        for rancher in Rancher::ALL {
-            let tuning = HostTuning::new(rancher.into(), MemoryPreset::Medium);
+        for distribution in Distribution::ALL {
+            let tuning = HostTuning::new(distribution, MemoryPreset::Medium);
             let options = Options {
                 tls_san: Vec::new(),
                 tuning,
@@ -1485,26 +1371,26 @@ mod tests {
                 disable: Vec::new(),
                 api_server: ApiServer::default(),
             };
-            let file = rancher
+            let file = distribution
                 .server_files(&options)
                 .unwrap()
                 .into_iter()
                 .find(|f| f.path.ends_with("/zeatend-servicelb-policy.yaml"))
                 .unwrap();
-            assert!(file.path.starts_with(rancher.manifests_dir()));
+            assert!(file.path.starts_with(distribution.manifests_dir()));
             assert_eq!(file.mode, 0o600);
             let policy: Value = serde_saphyr::from_str(&file.content).unwrap();
             assert_eq!(policy["kind"], "NetworkPolicy");
             assert_eq!(
                 policy["spec"]["podSelector"]["matchExpressions"][0]["key"],
-                rancher.servicelb_label()
+                distribution.servicelb_label()
             );
             assert_eq!(
                 policy["metadata"]["labels"]["app.kubernetes.io/managed-by"],
                 crate::plan::MANAGER
             );
             assert!(
-                rancher
+                distribution
                     .agent_files(&tuning)
                     .unwrap()
                     .iter()
@@ -1515,29 +1401,26 @@ mod tests {
 
     #[test]
     fn the_minimum_holds_the_reserves_of_a_host_that_has_it() {
-        for distribution in Rancher::ALL {
+        for distribution in Distribution::ALL {
             let min = distribution.min_memory_mib();
-            let reserves = HostTuning::new(distribution.into(), MemoryPreset::of(min))
-                .kubelet
-                .unwrap();
+            let reserves = HostTuning::new(distribution, MemoryPreset::of(min)).kubelet;
             let kept =
                 to_mib(reserves.system_bytes + reserves.kube_bytes + reserves.eviction_hard_bytes);
             assert!(min > kept, "{distribution:?}");
             assert_eq!(min % 100, 0);
         }
-        assert_eq!(Rancher::K3s.min_memory_mib(), 1900);
+        assert_eq!(Distribution::K3s.min_memory_mib(), 1900);
     }
 
     #[test]
     fn the_memory_threshold_keeps_the_disk_thresholds_k3s_sets() {
-        for distribution in Rancher::ALL {
+        for distribution in Distribution::ALL {
             for (tier, server) in [
                 (MemoryPreset::Small, true),
                 (MemoryPreset::Medium, true),
                 (MemoryPreset::Medium, false),
             ] {
-                let args =
-                    Rancher::kubelet_args(&HostTuning::new(distribution.into(), tier), server);
+                let args = Distribution::kubelet_args(&HostTuning::new(distribution, tier), server);
                 let hard = args
                     .iter()
                     .find_map(|a| a.strip_prefix("eviction-hard="))
@@ -1571,13 +1454,13 @@ mod tests {
 
     #[test]
     fn join_files_name_the_server_and_the_node_addresses() {
-        for d in Rancher::ALL {
+        for d in Distribution::ALL {
             let join = d.join_file("https://10.0.0.5:6443").unwrap();
             let value: Value = serde_saphyr::from_str(&join.content).unwrap();
             assert_eq!(value["server"], "https://10.0.0.5:6443");
-            assert_eq!(value["token-file"], d.paths().join_token_file);
+            assert_eq!(value["token-file"], d.layout().join_token_file);
             assert_eq!(join.mode, 0o600);
-            assert!(join.path.starts_with(d.distribution().layout().config_dir));
+            assert!(join.path.starts_with(d.layout().config_dir));
             let ip = d
                 .node_ip_file(
                     Role::Server,
@@ -1604,7 +1487,7 @@ mod tests {
     fn the_interface_carries_the_node_addresses_and_the_pod_network() {
         let internal = ["10.0.0.6".to_owned()];
         let external = ["203.0.113.6".to_owned()];
-        let k3s = Rancher::K3s
+        let k3s = Distribution::K3s
             .node_ip_file(Role::Worker, None, Some("eth1"), &internal, &external)
             .unwrap()
             .unwrap();
@@ -1618,7 +1501,7 @@ mod tests {
             })
         );
         // RKE2 sets Canal's interface for the whole cluster, in a manifest of the server.
-        let rke2 = Rancher::Rke2
+        let rke2 = Distribution::Rke2
             .node_ip_file(Role::Worker, None, Some("eth1"), &internal, &external)
             .unwrap()
             .unwrap();
@@ -1627,7 +1510,7 @@ mod tests {
             value,
             serde_json::json!({"node-ip": ["10.0.0.6"], "node-external-ip": ["203.0.113.6"]})
         );
-        let canal = Rancher::Rke2
+        let canal = Distribution::Rke2
             .canal_config(Some("eth1"), false)
             .unwrap()
             .unwrap();
@@ -1656,13 +1539,16 @@ mod tests {
             })]
         );
         assert_eq!(
-            Rancher::K3s.canal_config(Some("eth1"), false).unwrap(),
+            Distribution::K3s.canal_config(Some("eth1"), false).unwrap(),
             None
         );
-        assert_eq!(Rancher::K3s.canal_config(None, true).unwrap(), None);
-        assert_eq!(Rancher::Rke2.canal_config(None, false).unwrap(), None);
+        assert_eq!(Distribution::K3s.canal_config(None, true).unwrap(), None);
+        assert_eq!(Distribution::Rke2.canal_config(None, false).unwrap(), None);
         // Once written, the manifest stays and sets the default route back.
-        let reset = Rancher::Rke2.canal_config(None, true).unwrap().unwrap();
+        let reset = Distribution::Rke2
+            .canal_config(None, true)
+            .unwrap()
+            .unwrap();
         assert!(
             reset
                 .content
@@ -1672,7 +1558,7 @@ mod tests {
         );
         // An interface without a readable address still writes the CNI interface.
         assert!(
-            Rancher::K3s
+            Distribution::K3s
                 .node_ip_file(Role::Worker, None, Some("eth1"), &[], &[])
                 .unwrap()
                 .unwrap()
@@ -1695,10 +1581,13 @@ mod tests {
         struct PatchTemplate {
             metadata: ObjectMeta,
         }
-        assert_eq!(Rancher::Rke2.canal_iface(Some("wg0"), false), Some("wg0"));
-        assert_eq!(Rancher::Rke2.canal_iface(None, true), Some(""));
-        assert_eq!(Rancher::Rke2.canal_iface(None, false), None);
-        assert_eq!(Rancher::K3s.canal_iface(Some("wg0"), true), None);
+        assert_eq!(
+            Distribution::Rke2.canal_iface(Some("wg0"), false),
+            Some("wg0")
+        );
+        assert_eq!(Distribution::Rke2.canal_iface(None, true), Some(""));
+        assert_eq!(Distribution::Rke2.canal_iface(None, false), None);
+        assert_eq!(Distribution::K3s.canal_iface(Some("wg0"), true), None);
 
         assert_eq!(canal_rollout(Some("wg0"), "wg0"), None);
         for (started, iface) in [(None, "wg0"), (Some("eth1"), "wg0"), (Some("wg0"), "")] {
@@ -1721,7 +1610,7 @@ mod tests {
         }
         let advertised = |role, services, interface, internal: &[&str]| {
             let internal: Vec<String> = internal.iter().map(|a| (*a).to_owned()).collect();
-            let file = Rancher::Rke2
+            let file = Distribution::Rke2
                 .node_ip_file(role, services, interface, &internal, &[])
                 .unwrap()
                 .unwrap();
@@ -1757,18 +1646,18 @@ mod tests {
 
     #[test]
     fn the_first_service_range_gives_the_family() {
-        assert_eq!(Rancher::service_family("node-name: a\n"), None);
-        assert_eq!(Rancher::service_family("not: [yaml"), None);
+        assert_eq!(Distribution::service_family("node-name: a\n"), None);
+        assert_eq!(Distribution::service_family("not: [yaml"), None);
         assert_eq!(
-            Rancher::service_family("service-cidr: 10.43.0.0/16\n"),
+            Distribution::service_family("service-cidr: 10.43.0.0/16\n"),
             Some(IpFamily::V4)
         );
         assert_eq!(
-            Rancher::service_family("service-cidr: fd00:43::/112,10.43.0.0/16\n"),
+            Distribution::service_family("service-cidr: fd00:43::/112,10.43.0.0/16\n"),
             Some(IpFamily::V6)
         );
         assert_eq!(
-            Rancher::service_family("service-cidr:\n  - 10.43.0.0/16\n  - fd00:43::/112\n"),
+            Distribution::service_family("service-cidr:\n  - 10.43.0.0/16\n  - fd00:43::/112\n"),
             Some(IpFamily::V4)
         );
     }
@@ -1777,7 +1666,7 @@ mod tests {
     fn names_that_yaml_1_1_reads_as_booleans_or_numbers_stay_strings() {
         // K3s and RKE2 read their configuration with YAML 1.1.
         for name in ["on", "yes", "001"] {
-            let file = Rancher::K3s.node_name_file(name).unwrap();
+            let file = Distribution::K3s.node_name_file(name).unwrap();
             assert!(
                 file.content
                     .ends_with(&format!("\nnode-name: \"{name}\"\n")),
@@ -1789,10 +1678,10 @@ mod tests {
 
     #[test]
     fn only_rke2_listens_on_a_separate_supervisor_port() {
-        let has = |d: Rancher, port| d.node_ports(true).iter().any(|(p, _)| *p == port);
-        assert!(has(Rancher::Rke2, 9345));
-        assert!(!has(Rancher::K3s, 9345));
-        for d in Rancher::ALL {
+        let has = |d: Distribution, port| d.node_ports(true).iter().any(|(p, _)| *p == port);
+        assert!(has(Distribution::Rke2, 9345));
+        assert!(!has(Distribution::K3s, 9345));
+        for d in Distribution::ALL {
             assert!(has(d, d.join_port()));
             assert!(!d.node_ports(false).iter().any(|(p, _)| *p == 6443));
         }
@@ -1872,18 +1761,18 @@ mod tests {
 
     #[test]
     fn the_authentication_file_is_the_one_the_api_server_is_given() {
-        for rancher in Rancher::ALL {
+        for distribution in Distribution::ALL {
             let config = |api_server: ApiServer| {
                 let options = Options {
                     tls_san: Vec::new(),
-                    tuning: HostTuning::new(rancher.into(), MemoryPreset::Medium),
+                    tuning: HostTuning::new(distribution, MemoryPreset::Medium),
                     own_network: false,
                     cluster_init: false,
                     disable: Vec::new(),
                     api_server,
                 };
-                let main = format!("{}/config.yaml", rancher.distribution().layout().config_dir);
-                rancher
+                let main = format!("{}/config.yaml", distribution.layout().config_dir);
+                distribution
                     .server_files(&options)
                     .unwrap()
                     .into_iter()
@@ -1891,9 +1780,9 @@ mod tests {
                     .unwrap()
                     .content
             };
-            let path = crate::authentication::path(match rancher {
-                Rancher::K3s => crate::k3s::AUTHENTICATION_DIR,
-                Rancher::Rke2 => crate::rke2::AUTHENTICATION_DIR,
+            let path = crate::authentication::path(match distribution {
+                Distribution::K3s => crate::k3s::AUTHENTICATION_DIR,
+                Distribution::Rke2 => crate::rke2::AUTHENTICATION_DIR,
             });
             assert_eq!(
                 authentication_config(&config(crate::authentication::example())).unwrap(),
@@ -1933,9 +1822,13 @@ mod tests {
         ]}));
         let disable = [Component::Traefik, Component::MetricsServer];
         assert_eq!(
-            left_to_remove(Rancher::K3s, &disable, &addons.items, &charts.items, |_| {
-                false
-            }),
+            left_to_remove(
+                Distribution::K3s,
+                &disable,
+                &addons.items,
+                &charts.items,
+                |_| { false }
+            ),
             [
                 "addon/traefik",
                 "addon/metrics-apiservice",
@@ -1943,11 +1836,13 @@ mod tests {
             ]
         );
         assert_eq!(
-            left_to_remove(Rancher::K3s, &[], &addons.items, &charts.items, |_| false),
+            left_to_remove(Distribution::K3s, &[], &addons.items, &charts.items, |_| {
+                false
+            }),
             Vec::<String>::new()
         );
         assert_eq!(
-            left_to_remove(Rancher::K3s, &disable, &[], &charts.items, |_| false),
+            left_to_remove(Distribution::K3s, &disable, &[], &charts.items, |_| false),
             ["helmchart/traefik-crd"]
         );
 
@@ -1958,7 +1853,7 @@ mod tests {
         ]}));
         assert_eq!(
             left_to_remove(
-                Rancher::Rke2,
+                Distribution::Rke2,
                 &[Component::Traefik],
                 &addons.items,
                 &[],
@@ -1969,7 +1864,7 @@ mod tests {
         let charts = list(json!({"items": [chart("rke2-traefik", "rke2-traefik")]}));
         assert_eq!(
             left_to_remove(
-                Rancher::Rke2,
+                Distribution::Rke2,
                 &[Component::Traefik],
                 &addons.items,
                 &charts.items,

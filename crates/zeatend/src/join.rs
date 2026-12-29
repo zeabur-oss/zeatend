@@ -9,7 +9,7 @@ use k8s_openapi::api::core::v1::Node;
 use zeatend_host::kubectl::{self, Kubectl};
 use zeatend_host::{facts, files, longhorn, network, systemd};
 use zeatend_plan::PlanError;
-use zeatend_plan::cluster::{HostFile, Rancher};
+use zeatend_plan::cluster::{Distribution, HostFile};
 use zeatend_plan::config::{self, JoinConfig, Role};
 use zeatend_plan::finding::Status;
 use zeatend_plan::join::{self, JoinFacts, JoinPlan, RTT_SAMPLES};
@@ -39,7 +39,7 @@ fn token(config: &JoinConfig) -> Result<String, InstallError> {
 
 /// Reads the host and the way to the server.
 async fn read_facts(config: &JoinConfig) -> Result<JoinFacts, InstallError> {
-    let distribution = config.rancher()?;
+    let distribution = config.distribution;
     let (host, port) = config::server_address(&config.join.server, distribution.join_port())?;
     let rtt_us = network::connect_times(&host, port, RTT_SAMPLES).await;
     let mut ports = Vec::new();
@@ -51,14 +51,14 @@ async fn read_facts(config: &JoinConfig) -> Result<JoinFacts, InstallError> {
         };
         ports.push((p, open));
     }
-    let unit = distribution.distribution().layout().unit(config.join.role);
+    let unit = distribution.layout().unit(config.join.role);
     let mut facts = facts::read(config.network.interface.as_deref()).await?;
     if config.storage.longhorn {
         facts.longhorn = Some(longhorn::read().await);
     }
     crate::registry::read(
         &mut facts,
-        distribution.into(),
+        distribution,
         config.join.role,
         &config.registry_hosts,
     )?;
@@ -84,7 +84,7 @@ fn make_plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, Install
         &plan.removed_files,
         plan.facts.installed.clone(),
         plan.facts.record.as_ref(),
-        &Record::new(distribution.into(), &plan.cluster.version),
+        &Record::new(distribution, &plan.cluster.version),
     )?;
     apply::planned_release(
         &plan.cluster,
@@ -96,10 +96,10 @@ fn make_plan(config: &JoinConfig, facts: &JoinFacts) -> Result<JoinPlan, Install
 }
 
 /// The node's own `kubectl`, with the kubelet's credentials, which an agent also has.
-pub(crate) fn own_kubectl(distribution: Rancher) -> Kubectl {
+pub(crate) fn own_kubectl(distribution: Distribution) -> Kubectl {
     Kubectl::new(
-        distribution.distribution().layout().kubectl,
-        distribution.paths().kubelet_kubeconfig,
+        distribution.layout().kubectl,
+        distribution.layout().kubelet_kubeconfig,
     )
 }
 
@@ -185,10 +185,10 @@ pub(crate) async fn apply(
     apply::prepare_longhorn(plan.longhorn.as_ref(), &mut steps).await?;
 
     let distribution = plan.cluster.distribution;
-    let layout = distribution.distribution().layout();
+    let layout = distribution.layout();
     let mut host_files = plan.host_files.clone();
     host_files.push(HostFile {
-        path: distribution.paths().join_token_file.to_owned(),
+        path: layout.join_token_file.to_owned(),
         mode: 0o600,
         content: format!("{token}\n"),
     });
@@ -219,12 +219,12 @@ pub(crate) async fn apply(
     )
     .await?;
     if let Some(iface) = &plan.canal_iface {
-        apply::roll_canal(&Kubectl::admin(distribution.distribution()), iface).await?;
+        apply::roll_canal(&Kubectl::admin(distribution), iface).await?;
     }
     steps.start(Step::WriteRecord)?;
     apply::write_record(
         Path::new(layout.state_dir),
-        &Record::new(distribution.into(), &plan.cluster.version),
+        &Record::new(distribution, &plan.cluster.version),
     )?;
 
     files::remove(&pending)?;

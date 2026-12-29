@@ -26,7 +26,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 
 use crate::cluster::{
-    AUDIT_POLICY, Distribution, HostFile, Options, Rancher, RancherConfig, managed, manifest,
+    AUDIT_POLICY, Distribution, HostFile, Options, RancherConfig, managed, manifest,
 };
 use crate::config::{Component, Role};
 use crate::tuning::HostTuning;
@@ -53,7 +53,7 @@ pub const AUTHENTICATION_DIR: &str = "/etc/rancher/k3s/authentication";
 /// The manifest of [`system_objects`].
 const SYSTEM_OBJECTS_FILE: &str = "/var/lib/rancher/k3s/server/manifests/zeabur-cis.yaml";
 
-const K3S: Rancher = Rancher::K3s;
+const K3S: Distribution = Distribution::K3s;
 
 /// The files to write, in the order to write them.
 ///
@@ -81,7 +81,6 @@ pub fn host_files(options: &Options) -> Result<Vec<HostFile>, PlanError> {
         .chain(authentication::file(
             AUTHENTICATION_DIR,
             &options.api_server,
-            true,
         )?)
         .chain(memory_drop_in(&options.tuning))
         .collect())
@@ -143,14 +142,14 @@ pub fn runs_own_network(config: &str) -> bool {
 pub fn agent_files(tuning: &HostTuning) -> Result<Vec<HostFile>, PlanError> {
     let config = RancherConfig {
         protect_kernel_defaults: Some(true),
-        kubelet_arg: Rancher::kubelet_args(tuning, false),
+        kubelet_arg: Distribution::kubelet_args(tuning, false),
         ..RancherConfig::default()
     };
     Ok(vec![K3S.sysctl(), config.file(CONFIG_FILE.to_owned())?])
 }
 
 fn config(options: &Options) -> RancherConfig {
-    let dir = K3S.distribution().layout().config_dir;
+    let dir = K3S.layout().config_dir;
     let mut config = RancherConfig {
         protect_kernel_defaults: Some(true),
         secrets_encryption: Some(true),
@@ -167,7 +166,7 @@ fn config(options: &Options) -> RancherConfig {
             "service-account-extend-token-expiration=false".to_owned(),
         ],
         kube_controller_manager_arg: vec!["terminated-pod-gc-threshold=1000".to_owned()],
-        kubelet_arg: Rancher::kubelet_args(&options.tuning, true),
+        kubelet_arg: Distribution::kubelet_args(&options.tuning, true),
         tls_san: options.tls_san.clone(),
         cluster_init: options.cluster_init.then_some(true),
         ..RancherConfig::default()

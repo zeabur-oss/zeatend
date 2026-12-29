@@ -1,6 +1,6 @@
 ---
 title: Uninstall
-description: Remove K3s, RKE2 or KubeSolo and Zeatend's files from a server, keep or delete the volumes, and remove the node from the cluster.
+description: Remove K3s or RKE2 and Zeatend's files from a server, keep or delete the volumes, and remove the node from the cluster.
 ---
 
 `zeatend uninstall` removes the distribution and the files Zeatend wrote from the server it runs on. It shows what it removes and what stays, and asks before it starts. The volumes stay unless you add `--delete-volumes`.
@@ -56,7 +56,7 @@ These stay:
 
 The volumes that stay are the folders of the `local-path` storage class, `/var/lib/zeabur/storage` and `/var/lib/longhorn`, where they exist. Zeatend moves the `local-path` folders out of the way of the distribution's own uninstall and puts them back. To delete them too, add `--delete-volumes`. This can't be undone.
 
-If Zeatend finds no distribution, it removes only paths named for K3s, RKE2, KubeSolo or Zeatend. It lists shared paths that stay, including shared volumes even with `--delete-volumes`. It removes `/etc/cni/net.d/10-bridge.conflist` only when the file identifies a KubeSolo bridge network.
+If Zeatend finds no distribution, it removes only paths named for K3s, RKE2 or Zeatend. It lists shared paths that stay, including shared volumes even with `--delete-volumes`.
 
 For an installed node, Zeatend removes a route in `10.42.0.0/16` only if the network plugin made it or its interface no longer exists. Zeatend lists the routes it keeps.
 
@@ -76,8 +76,6 @@ sudo rm /usr/local/bin/zeatend
 </Steps>
 
 ## If uninstall stops
-
-Under `/var/lib/kubesolo`, Zeatend unmounts only kubelet pod mounts, containerd state and network namespaces. For any other mount, it names the path and stops before stopping KubeSolo.
 
 Before stopping the node, Zeatend checks both the original volume folder and the temporary folder it uses during removal. If it cannot check either location, fix the reported file system error and run `uninstall` again.
 

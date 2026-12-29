@@ -1,16 +1,11 @@
-//! `uninstall`: removes K3s, RKE2 or `KubeSolo` from this host with the distribution's own
-//! uninstall, then the files zeatend wrote. Volumes stay unless `--delete-volumes` is given.
-//!
-//! K3s and RKE2 bring `k3s-uninstall.sh`, `k3s-agent-uninstall.sh` and `rke2-uninstall.sh`.
-//! zeatend installs only the `kubesolo` binary and its unit, without `kubesoloctl`, so it removes
-//! `KubeSolo` itself, as `kubesoloctl uninstall --purge` does. What to remove is planned in
-//! [`zeatend_plan::uninstall`].
+//! `uninstall`: removes K3s or RKE2 from this host with the distribution's own uninstall script,
+//! then the files zeatend wrote. Volumes stay unless `--delete-volumes` is given. What to remove
+//! is planned in [`zeatend_plan::uninstall`].
 //!
 //! zeatend makes no Kubernetes API writes, so a node that joined a cluster stays in the cluster's
 //! node list. The output names the `kubectl delete node` to run on a server.
 
 mod mounts;
-mod stop;
 mod volumes;
 
 use std::fs;
@@ -18,7 +13,6 @@ use std::io::{BufRead as _, IsTerminal as _};
 use std::path::{Path, PathBuf};
 
 use zeatend_host::{HostError, cmd, facts, files, systemd};
-use zeatend_plan::kubesolo::CNI_CONFIG;
 use zeatend_plan::telemetry::{Action, Run};
 use zeatend_plan::uninstall::{self, Node, POD_CIDR, PodRoute, Remove};
 
@@ -42,37 +36,9 @@ pub(crate) fn exists(root: &Path, path: &str) -> bool {
     at(root, path).symlink_metadata().is_ok()
 }
 
-#[derive(serde::Deserialize)]
-struct Network {
-    name: String,
-    #[serde(default)]
-    plugins: Vec<Plugin>,
-}
-
-#[derive(serde::Deserialize)]
-struct Plugin {
-    #[serde(rename = "type")]
-    kind: String,
-    bridge: Option<String>,
-}
-
-fn solo_network(root: &Path) -> Option<Network> {
-    let path = at(root, CNI_CONFIG);
-    if !path.symlink_metadata().ok()?.is_file() {
-        return None;
-    }
-    let network: Network = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let named = network.name == "kubesolo" || network.name.starts_with("kubesolo-");
-    (named && network.plugins.iter().any(|p| p.kind == "bridge")).then_some(network)
-}
-
 fn host_plan(root: &Path) -> uninstall::Uninstall {
     let mut plan = uninstall::plan(uninstall::detect(|path| exists(root, path)));
     plan.keep.retain(|path| exists(root, path));
-    if plan.nodes.is_empty() && solo_network(root).is_some() {
-        plan.keep.retain(|path| path != CNI_CONFIG);
-        plan.remove.insert(0, Remove::Tree(CNI_CONFIG.to_owned()));
-    }
     plan
 }
 
@@ -104,7 +70,7 @@ pub(crate) async fn run(
     let volumes_to_delete = delete_volumes && !volumes.is_empty();
     if plan.nodes.is_empty() && remove.is_empty() && !stashed && !volumes_to_delete {
         output::line(
-            "Nothing to remove: K3s, RKE2 and KubeSolo are not installed on this host, and zeatend left no files.",
+            "Nothing to remove: K3s and RKE2 are not installed on this host, and zeatend left no files.",
         );
         let kept = uninstall::kept(&plan, &volumes, false, &kept_configs);
         if !kept.is_empty() {
@@ -113,15 +79,8 @@ pub(crate) async fn run(
         return Ok(());
     }
     let mounts = fs::read_to_string("/proc/mounts").map_err(io("/proc/mounts"))?;
-    if let Some((mount, path)) = mounts::blocking_mounts(
-        &mounts,
-        &plan.volumes,
-        delete_volumes,
-        plan.nodes
-            .iter()
-            .any(|n| n.distribution == zeatend_plan::cluster::Distribution::KubeSolo),
-    )
-    .first()
+    if let Some((mount, path)) =
+        mounts::blocking_mounts(&mounts, &plan.volumes, delete_volumes).first()
     {
         return Err(InstallError::VolumesOnMount {
             path,
@@ -143,7 +102,7 @@ pub(crate) async fn run(
     let name = facts::installed_node_name(root);
     for node in &plan.nodes {
         output::step(&format!("Stopping {}", node.title()));
-        stop::stop(*node).await?;
+        stop(*node).await;
     }
     if !delete_volumes {
         volumes::stash(root, &plan.volumes)?;
@@ -199,24 +158,31 @@ fn telemetry_run(nodes: &[Node]) -> Option<Run> {
     ))
 }
 
+/// Stops the node and its pods, so no process writes to a volume or holds a mount while the
+/// uninstall runs.
+async fn stop(node: Node) {
+    let killall = node.distribution.layout().killall;
+    // The script's exit status is that of its last cleanup command, and the uninstall script
+    // runs it again, so a failure is reported and the uninstall goes on.
+    if Path::new(killall).exists()
+        && let Err(error) = cmd::run(killall, &[], None).await
+    {
+        output::err(&format!("    warning: {error}"));
+    }
+}
+
 /// Run each uninstall script and check for leftover plugin routes.
 async fn uninstall_nodes(root: &Path, nodes: &[Node]) -> Result<(), InstallError> {
     for node in nodes {
-        if let Some(script) = node.script().filter(|s| exists(root, s)) {
+        let script = node.script();
+        if exists(root, script) {
             output::step(&format!("Running {script}"));
             cmd::run(script, &[], None).await?;
         }
     }
     if !nodes.is_empty() {
         output::step(&format!("Checking routes in the pod network {POD_CIDR}"));
-        let bridge = solo_network(root).and_then(|network| {
-            network
-                .plugins
-                .into_iter()
-                .find(|plugin| plugin.kind == "bridge")?
-                .bridge
-        });
-        remove_pod_routes(bridge.as_deref()).await?;
+        remove_pod_routes().await?;
     }
     Ok(())
 }
@@ -242,12 +208,12 @@ fn confirm() -> Result<(), InstallError> {
 
 /// Deletes the routes into the pod network that the network plugin added and the distribution's
 /// uninstall left, so a later install on this host can reach its own pods.
-async fn remove_pod_routes(bridge: Option<&str>) -> Result<(), InstallError> {
+async fn remove_pod_routes() -> Result<(), InstallError> {
     let routes = cmd::run("ip", &["-4", "route", "show"], None).await?;
     let interfaces = Path::new("/sys/class/net");
     let gone =
         |dev: &str| interfaces.is_dir() && matches!(interfaces.join(dev).try_exists(), Ok(false));
-    for route in uninstall::pod_routes(&routes, bridge, gone) {
+    for route in uninstall::pod_routes(&routes, gone) {
         match route {
             PodRoute::Keep(line) => output::line(&format!("Keeping route: {line}")),
             PodRoute::Delete(args) => {
@@ -306,22 +272,16 @@ fn remove_tree(path: &Path) -> Result<(), InstallError> {
 mod tests {
     use zeatend_plan::cluster::Distribution;
     use zeatend_plan::config::Role;
+    use zeatend_plan::k3s;
     use zeatend_plan::record::RECORD_FILE;
     use zeatend_plan::uninstall::{LONGHORN, Uninstall, ZEABUR_STORAGE};
-    use zeatend_plan::{k3s, kubesolo};
 
     use super::*;
 
     const K3S_LOCAL_PATH: &str = "/var/lib/rancher/k3s/storage";
     const RANCHER_STATE_DIR: &str = "/var/lib/rancher/zeatend";
-    const KUBESOLO_BINARY: &str = "/usr/local/bin/kubesolo";
-    const KUBESOLO_DATA_DIR: &str = "/var/lib/kubesolo";
-    const KUBESOLO_STATE_DIR: &str = "/var/lib/zeatend";
-    const KUBESOLO_KUBECTL: &str = "/var/lib/zeatend/bin/kubectl";
-    const KUBESOLO_LOCAL_PATH: &str = "/var/lib/kubesolo/local-path-storage";
 
     const K3S_SERVER: Node = Node::new(Distribution::K3s, Role::Server, false);
-    const KUBESOLO: Node = Node::new(Distribution::KubeSolo, Role::Server, false);
 
     fn touch(root: &Path, path: &str) {
         let path = at(root, path);
@@ -342,25 +302,6 @@ mod tests {
             volumes::restore(root, &plan.volumes).unwrap();
         }
         remove_empty_dirs(root, &plan.remove).unwrap();
-    }
-
-    #[test]
-    fn only_a_kubesolo_network_is_removed_with_leftovers() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        touch(root, CNI_CONFIG);
-        assert!(host_plan(root).keep.iter().any(|path| path == CNI_CONFIG));
-        touch(root, "/etc/sysctl.d/60-zeatend-inotify.conf");
-        for name in ["bridge", "kubesolo"] {
-            let network = serde_json::json!({"name": name, "plugins": [{"type": "bridge", "bridge": "cni0"}]});
-            fs::write(at(root, CNI_CONFIG), network.to_string()).unwrap();
-            let plan = host_plan(root);
-            let text = uninstall::describe(&plan, &[], &[], false, &[]);
-            assert_eq!(text.contains(CNI_CONFIG), name == "bridge");
-            clean(root, &plan, false, "/nothing");
-            assert_eq!(exists(root, CNI_CONFIG), name == "bridge");
-        }
-        assert!(!exists(root, "/etc/sysctl.d/60-zeatend-inotify.conf"));
     }
 
     #[test]
@@ -415,35 +356,15 @@ mod tests {
     fn delete_volumes_removes_them_too() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        touch(root, &format!("{KUBESOLO_LOCAL_PATH}/pvc-1/data"));
+        touch(root, &format!("{K3S_LOCAL_PATH}/pvc-1/data"));
         touch(root, &format!("{ZEABUR_STORAGE}/a"));
-        touch(root, "/var/lib/kubesolo/kine/state.db");
-        touch(root, KUBESOLO_KUBECTL);
-        touch(root, kubesolo::KUBECONFIG);
-        touch(root, KUBESOLO_BINARY);
-        let solo = uninstall::plan(vec![KUBESOLO]);
-        clean(root, &solo, true, KUBESOLO_DATA_DIR);
-        for gone in [
-            KUBESOLO_DATA_DIR,
-            ZEABUR_STORAGE,
-            KUBESOLO_STATE_DIR,
-            "/etc/zeatend",
-            KUBESOLO_BINARY,
-        ] {
+        touch(root, &format!("{LONGHORN}/replicas/r"));
+        touch(root, &format!("{RANCHER_STATE_DIR}/{RECORD_FILE}"));
+        let k3s = uninstall::plan(vec![K3S_SERVER]);
+        clean(root, &k3s, true, "/nothing");
+        for gone in [K3S_LOCAL_PATH, ZEABUR_STORAGE, LONGHORN, RANCHER_STATE_DIR] {
             assert!(!exists(root, gone), "{gone}");
         }
-    }
-
-    #[test]
-    fn kubesolo_volumes_survive_the_removal_of_its_data_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let volume = format!("{KUBESOLO_LOCAL_PATH}/pvc-1/data");
-        touch(root, &volume);
-        touch(root, "/var/lib/kubesolo/kine/state.db");
-        clean(root, &uninstall::plan(vec![KUBESOLO]), false, "/nothing");
-        assert!(exists(root, &volume));
-        assert!(!exists(root, "/var/lib/kubesolo/kine"));
     }
 
     #[test]

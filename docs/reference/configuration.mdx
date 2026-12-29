@@ -35,19 +35,19 @@ apiServer:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `distribution` | `k3s` | `k3s`, `rke2` or `kubesolo`. |
-| `version` | The release Zeatend pins | A K3s or RKE2 release, such as `v1.37.1+k3s1` or `v1.37.1+rke2r1`. Zeatend checks its downloads only against the release's own checksum list, so the plan marks it unsupported. KubeSolo takes none. |
-| `disable` | Nothing | Packaged components that K3s or RKE2 doesn't deploy: `traefik`, `metrics-server`, and on K3s `local-storage`, its local-path storage class. KubeSolo packages none of them. |
+| `distribution` | `k3s` | `k3s` or `rke2`. |
+| `version` | The release Zeatend pins | A K3s or RKE2 release, such as `v1.37.1+k3s1` or `v1.37.1+rke2r1`. Zeatend checks its downloads only against the release's own checksum list, so the plan marks it unsupported. |
+| `disable` | Nothing | Packaged components that K3s or RKE2 doesn't deploy: `traefik`, `metrics-server`, and on K3s `local-storage`, its local-path storage class. |
 | `apiServer.authenticationConfig` | None | The API server's [authentication configuration](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration), written as Kubernetes describes it. |
 | `proxy.https` | None | An HTTPS proxy, `http://<host>:<port>`, for Zeatend's downloads and the node's HTTPS connections. See [Install on a server without GitHub](../get-started/without-github.mdx). |
 | `proxy.noProxy` | None | Hosts and networks the node reaches directly, in addition to the ones the cluster needs. |
 | `registryMirrors` | None | For each registry, such as `docker.io`, or `"*"` for every other one, the mirrors containerd tries in turn before the registry itself. |
 | `registryHosts` | None | The `caFile`, `username` and `passwordFile` of a mirror or registry host, by `<host>` or `<host>:<port>`. |
-| `network.interface` | The interfaces of the default routes | The interface the node registers with and runs the pod network over, such as `eth1` on a private network. See [Use a private network](../operations/private-network.mdx). K3s and RKE2 only. |
+| `network.interface` | The interfaces of the default routes | The interface the node registers with and runs the pod network over, such as `eth1` on a private network. See [Use a private network](../operations/private-network.mdx). |
 | `host.tlsSan` | None | More names and addresses for the API server's certificate, such as a DNS name. |
 | `host.nodeName` | The host name | The node's name in Kubernetes. |
 | `host.requireEncryptedDisk` | `false` | Stop the install when the cluster's data isn't on an encrypted disk. |
-| `storage.longhorn` | `false` | Prepare the node for Longhorn; see [Longhorn](#longhorn). K3s and RKE2 only. |
+| `storage.longhorn` | `false` | Prepare the node for Longhorn; see [Longhorn](#longhorn). |
 | `clusterInit` | `false` | `true` keeps the cluster's data in embedded etcd instead of SQLite, so that more servers can join. On an installed server, the next `apply` moves the data to etcd. See [Add K3s servers](../operations/add-nodes.mdx#add-k3s-servers). K3s only. |
 | `memory.preset` | From the host's memory | `small`, `medium`, `large` or `custom`: the memory kept for K3s; see [Memory preset](#memory-preset). K3s only. |
 | `telemetry` | `on` | `on`, `off` or `debug`, the values of `ZEATEND_TELEMETRY`. `off` turns off the [experience program](telemetry.mdx); `debug` prints what would be sent. `true` and `false` still work as `on` and `off`. |
@@ -58,7 +58,7 @@ Without `host.nodeName`, the node takes the host name in lower case. A host name
 
 ### The authentication configuration
 
-Zeatend checks only `apiVersion` and `kind`, writes the rest to a file unchanged, and gives the file to the API server. Kubernetes checks the other fields when the API server starts. On K3s and RKE2, a configuration without an `anonymous` section gets `anonymous: {enabled: false}`, so anonymous requests stay off. A change takes effect on the next `apply`.
+Zeatend checks only `apiVersion` and `kind`, writes the rest to a file unchanged, and gives the file to the API server. Kubernetes checks the other fields when the API server starts. A configuration without an `anonymous` section gets `anonymous: {enabled: false}`, so anonymous requests stay off. A change takes effect on the next `apply`.
 
 [Install with Zeatend](https://oss.zeabur.com/docs/zeabur/install/one-command/) in the Zeabur OSS docs writes this section with `zeabur-identityctl kube-config`, so the API server accepts sign-ins from Zeabur Identity.
 

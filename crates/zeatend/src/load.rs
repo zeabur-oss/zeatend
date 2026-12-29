@@ -118,15 +118,4 @@ mod tests {
         fs::set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
         assert!(matches!(document(&path).unwrap(), Document::Join(_)));
     }
-
-    #[test]
-    fn a_kubesolo_file_is_an_install() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.yaml");
-        fs::write(&path, "distribution: kubesolo\n").unwrap();
-        let Document::Install(config) = document(&path).unwrap() else {
-            unreachable!("a file with no join section is an install")
-        };
-        assert!(config.distribution.rancher().is_none());
-    }
 }

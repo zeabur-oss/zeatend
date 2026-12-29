@@ -40,7 +40,7 @@ The warning names the smallest [memory preset](../reference/configuration.mdx#me
 
 ## Upgrade
 
-Each Zeatend release pins a release of K3s, RKE2 and KubeSolo and checks their downloads against digests built into it. To upgrade Kubernetes, install a newer Zeatend and run `apply` again.
+Each Zeatend release pins a release of K3s and RKE2 and checks their downloads against digests built into it. To upgrade Kubernetes, install a newer Zeatend and run `apply` again.
 
 Before you run `apply`, check for a warning about `/etc/systemd/system/k3s.service.env`. The K3s installer rewrites this file. Scheduled etcd snapshot uploads can lose their credentials even when the server starts successfully.
 
@@ -98,17 +98,17 @@ Run the same two commands on each worker. A worker reads `/etc/zeatend/config.ya
 `apply` stops before it changes anything when the upgrade breaks a Kubernetes rule:
 
 - **Older release.** Zeatend doesn't downgrade. The error names the installed release; use a Zeatend that installs that release or a newer one.
-- **More than one minor version.** A server upgrades Kubernetes one minor version at a time, such as 1.36 to 1.37. On K3s or RKE2, set `version` to a release of the next minor version, apply, then remove `version` and apply again. On KubeSolo, apply a Zeatend release that installs the next minor version first.
+- **More than one minor version.** A server upgrades Kubernetes one minor version at a time, such as 1.36 to 1.37. Set `version` to a release of the next minor version, apply, then remove `version` and apply again.
 - **Worker ahead of the servers.** A worker never runs a newer Kubernetes minor version than the API server. Upgrade the servers first.
 - **Record from a newer Zeatend.** The error names the Zeatend version to use.
 
-To install a K3s or RKE2 release other than the pinned one, set `version` in the configuration, such as `version: v1.37.1+k3s1`. Zeatend checks its downloads only against the release's own checksum list, so the plan marks it unsupported. KubeSolo takes no `version`.
+To install a K3s or RKE2 release other than the pinned one, set `version` in the configuration, such as `version: v1.37.1+k3s1`. Zeatend checks its downloads only against the release's own checksum list, so the plan marks it unsupported.
 
 ## Certificates
 
 The distributions make the cluster's certificates and renew them. Zeatend doesn't.
 
-**K3s and RKE2.** Client and server certificates last 365 days. Each time the service starts, it renews the certificates that expire within 120 days. A restart every few months, or an upgrade, keeps them current. To see when they expire, run on a server:
+Client and server certificates last 365 days. Each time the service starts, it renews the certificates that expire within 120 days. A restart every few months, or an upgrade, keeps them current. To see when they expire, run on a server:
 
 ```sh
 sudo k3s certificate check --output table
@@ -116,13 +116,6 @@ sudo k3s certificate check --output table
 
 On RKE2, run `sudo rke2 certificate check --output table`. The certificate authorities last 10 years. See the [K3s](https://docs.k3s.io/cli/certificate) and [RKE2](https://docs.rke2.io/security/certificates) docs to rotate them by hand.
 
-**KubeSolo.** Its certificates last 365 days. When KubeSolo starts and finds the API server's certificate expired, it makes new ones, except the certificate authorities. Then restart it:
-
-```sh
-sudo systemctl restart kubesolo
-```
-
-After that, copy the kubeconfig to your computer again: the old one holds the expired client certificate.
 
 ## Back up
 
@@ -132,7 +125,6 @@ Zeatend doesn't take backups. Back up two things: the cluster's datastore, and t
 | --- | --- | --- |
 | K3s | SQLite in `/var/lib/rancher/k3s/server/db/`, or etcd with `clusterInit`. On etcd, each server takes a snapshot at 00:00 and 12:00 and keeps 5, in `/var/lib/rancher/k3s/server/db/snapshots/`. | On SQLite, that folder and the token `/var/lib/rancher/k3s/server/token`. On etcd, copy the snapshots and the token off the server; `sudo k3s etcd-snapshot save` takes one now. |
 | RKE2 | etcd. Each server takes a snapshot at 00:00 and 12:00 and keeps 5, in `/var/lib/rancher/rke2/server/db/snapshots/`. | Copy the snapshots and the token `/var/lib/rancher/rke2/server/token` off the server. `sudo rke2 etcd-snapshot save` takes one now. |
-| KubeSolo | SQLite in `/var/lib/kubesolo/kine/db/` | `/var/lib/kubesolo`, which also holds the certificates, with KubeSolo stopped. |
 
 A backup without its token can't be restored. Keep both off the server, and keep them as secret as the admin kubeconfig. The [K3s](https://docs.k3s.io/datastore/backup-restore) and [RKE2](https://docs.rke2.io/datastore/backup_restore) docs show how to restore.
 
@@ -146,6 +138,6 @@ On a node with workloads, stop new pods from starting there first:
 kubectl cordon <node>
 ```
 
-On K3s and RKE2, a reboot or shutdown waits up to 30 seconds while the kubelet stops the node's pods, as a deletion stops them: `preStop` hooks run first.
+A reboot or shutdown waits up to 30 seconds while the kubelet stops the node's pods, as a deletion stops them: `preStop` hooks run first.
 
 After the reboot, run `kubectl uncordon <node>` and `sudo zeatend doctor`. The services start with systemd.

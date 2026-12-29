@@ -1,11 +1,11 @@
 ---
 name: zeatend
-description: "Install and manage K3s, RKE2 or KubeSolo clusters on Linux servers over SSH with Zeatend. Use when the person asks to set up, check, upgrade or repair a Kubernetes cluster with Zeatend."
+description: "Install and manage K3s or RKE2 clusters on Linux servers over SSH with Zeatend. Use when the person asks to set up, check, upgrade or repair a Kubernetes cluster with Zeatend."
 ---
 
 # Zeatend
 
-Zeatend installs K3s, RKE2 or KubeSolo on a Linux server from one configuration file, and joins more servers to the cluster. Read the page for the task before you run a command.
+Zeatend installs K3s or RKE2 on a Linux server from one configuration file, and joins more servers to the cluster. Read the page for the task before you run a command.
 
 - Run zeatend on the host itself, as root, over SSH.
 - Show the person the plan and the host checks. Wait for a clear yes before `zeatend apply`.

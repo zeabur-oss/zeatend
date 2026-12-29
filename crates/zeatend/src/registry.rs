@@ -6,10 +6,10 @@ use std::fs;
 use std::path::Path;
 
 use zeatend_host::files;
-use zeatend_plan::cluster::{Distribution, Rancher};
+use zeatend_plan::cluster::Distribution;
 use zeatend_plan::config::Role;
 use zeatend_plan::plan::Facts;
-use zeatend_plan::registry::{self, HEADER, KUBESOLO_REGISTRY_DIR, Password, RegistryHost};
+use zeatend_plan::registry::{self, HEADER, Password, RegistryHost};
 
 use crate::InstallError;
 
@@ -38,16 +38,7 @@ pub(crate) fn read(
     }
     let mut candidates = registry::optional_files(distribution, role);
     if distribution == Distribution::Rke2 && role == Role::Server {
-        candidates.push(Rancher::canal_config_path());
-    }
-    if distribution == Distribution::KubeSolo {
-        candidates.extend(
-            fs::read_dir(KUBESOLO_REGISTRY_DIR)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|entry| format!("{}/hosts.toml", entry.path().display())),
-        );
+        candidates.push(Distribution::canal_config_path());
     }
     facts.registry_files = candidates
         .into_iter()
@@ -60,22 +51,4 @@ pub(crate) fn read(
 /// Whether the file at `path` starts with the header zeatend writes.
 fn written_by_zeatend(path: &Path) -> bool {
     fs::read(path).is_ok_and(|bytes| bytes.starts_with(HEADER.as_bytes()))
-}
-
-/// Removes the files at `paths` and a directory of [`KUBESOLO_REGISTRY_DIR`] left empty.
-///
-/// # Errors
-///
-/// When a file cannot be removed.
-pub(crate) fn remove(paths: &[String]) -> Result<(), InstallError> {
-    for path in paths.iter().map(Path::new) {
-        files::remove(path)?;
-        if let Some(dir) = path.parent()
-            && dir.parent() == Some(Path::new(KUBESOLO_REGISTRY_DIR))
-        {
-            // A directory that still holds a file of someone else's stays.
-            drop(fs::remove_dir(dir));
-        }
-    }
-    Ok(())
 }

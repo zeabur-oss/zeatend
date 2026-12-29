@@ -2,12 +2,12 @@
 # Runs scripts/ci/cluster.sh in a new Ubuntu virtual machine, so that the cluster gets a clean host.
 # Needs KVM and `nix develop .#vm`.
 #
-#   scripts/ci/cluster-vm.sh <k3s|rke2|kubesolo>
+#   scripts/ci/cluster-vm.sh <k3s|rke2>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
 
-distribution="${1:?usage: cluster-vm.sh <k3s|rke2|kubesolo>}"
+distribution="${1:?usage: cluster-vm.sh <k3s|rke2>}"
 image=https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.img
 image_sha256=3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0
 work="$(mktemp -d)"

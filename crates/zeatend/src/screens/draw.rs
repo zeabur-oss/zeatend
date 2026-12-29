@@ -7,10 +7,11 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
+use zeatend_plan::cluster::Distribution;
 use zeatend_plan::finding::{Check, Status};
 
 use super::app::{App, Choices, End, FieldKind, Progress};
-use super::host::{DISTRIBUTIONS, is_private};
+use super::host::is_private;
 use super::text::{pad, truncate, width, wrap};
 use crate::i18n::{self, Key, Lang, Messages, NoCjk, Screen, Screens};
 use crate::output::size;
@@ -248,7 +249,7 @@ fn draw_server(
 
     lines.push(Line::raw(""));
     lines.push(Line::styled(w.distribution_title, bold()));
-    for distribution in DISTRIBUTIONS {
+    for distribution in Distribution::ALL {
         lines.push(if distribution == choices.distribution {
             Line::styled(
                 format!("(*) {}", distribution.title()),

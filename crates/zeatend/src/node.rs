@@ -17,7 +17,7 @@ use k8s_openapi::api::core::v1::Node;
 use zeatend_host::kubectl::Kubectl;
 use zeatend_host::{cmd, facts, files};
 use zeatend_plan::authentication::{self, ApiServer};
-use zeatend_plan::cluster::{self, Rancher};
+use zeatend_plan::cluster::{self, Distribution};
 use zeatend_plan::config::{Component, Document, JoinCluster, Role};
 use zeatend_plan::token::JoinToken;
 use zeatend_plan::{PlanError, join, ports};
@@ -58,24 +58,17 @@ pub(crate) fn unprepared(path: &Path, document: &Document, source: Source) -> Op
 }
 
 /// The distribution of this server: the one whose admin kubeconfig is here.
-fn server_distribution() -> Result<Rancher, InstallError> {
-    Rancher::ALL
+fn server_distribution() -> Result<Distribution, InstallError> {
+    Distribution::ALL
         .into_iter()
-        .find(|d| Path::new(d.distribution().layout().admin_kubeconfig).exists())
-        .ok_or_else(|| {
-            let kubesolo = Path::new(zeatend_plan::kubesolo::CONFIG_FILE).exists();
-            if kubesolo {
-                InstallError::KubeSoloTakesNoNodes
-            } else {
-                InstallError::NotAServer
-            }
-        })
+        .find(|d| Path::new(d.layout().admin_kubeconfig).exists())
+        .ok_or(InstallError::NotAServer)
 }
 
 pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
     let distribution = server_distribution()?;
-    let layout = distribution.distribution().layout();
-    let kubectl = Kubectl::admin(distribution.distribution());
+    let layout = distribution.layout();
+    let kubectl = Kubectl::admin(distribution);
     let nodes: List<Node> = kubectl.raw("/api/v1/nodes").await?;
     let nodes = nodes.items;
     if options.role == Role::Server && !nodes.iter().any(crate::join::etcd_member) {
@@ -83,7 +76,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
     }
     let own_network = std::fs::read_to_string(zeatend_plan::k3s::CONFIG_FILE)
         .is_ok_and(|config| zeatend_plan::k3s::runs_own_network(&config));
-    if options.role == Role::Server && distribution == Rancher::K3s && own_network {
+    if options.role == Role::Server && distribution == Distribution::K3s && own_network {
         return Err(InstallError::K3sOwnNetwork);
     }
     let address = if let Some(address) = &options.address {
@@ -122,7 +115,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
             Token::Bootstrap(out.trim().to_owned())
         }
         Role::Server => {
-            let file = distribution.paths().server_token_file;
+            let file = distribution.layout().server_token_file;
             let text = String::from_utf8(files::read_secret(Path::new(file))?)
                 .map_err(|_e| InstallError::NotText(file.into()))?;
             Token::Server(text.trim().to_owned())
@@ -144,7 +137,7 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
                 None => ApiServer::default(),
             };
             (
-                cluster::disabled_components(distribution.into(), &config)?,
+                cluster::disabled_components(distribution, &config)?,
                 api_server,
             )
         }
@@ -176,13 +169,13 @@ pub(crate) async fn add(options: &AddOptions) -> Result<(), InstallError> {
 
 async fn inventory(
     kubectl: &Kubectl,
-    distribution: Rancher,
+    distribution: Distribution,
     nodes: &[Node],
 ) -> Result<JoinCluster, InstallError> {
     let info: k8s_openapi::apimachinery::pkg::version::Info = kubectl.raw("/version").await?;
-    zeatend_plan::config::check_version(distribution.into(), Some(&info.git_version))?;
+    zeatend_plan::config::check_version(distribution, Some(&info.git_version))?;
     Ok(JoinCluster {
-        distribution: distribution.into(),
+        distribution,
         version: info.git_version,
         etcd: nodes.iter().any(crate::join::etcd_member),
         node_uids: nodes
@@ -230,7 +223,7 @@ impl Token {
 /// What `node add` prints.
 #[derive(Debug)]
 struct Instructions<'a> {
-    distribution: Rancher,
+    distribution: Distribution,
     /// The URL the new VM joins through.
     server: &'a str,
     role: Role,
@@ -303,7 +296,7 @@ fn instructions(i: &Instructions<'_>) -> String {
         &mut text,
         &format!(
             "  zeatend apply   # installs {} and waits until the node is Ready",
-            i.distribution.distribution().title()
+            i.distribution.title()
         ),
     );
     push(&mut text, "");
@@ -326,7 +319,7 @@ fn instructions(i: &Instructions<'_>) -> String {
     if let Some(unprepared) = i.unprepared {
         push_longhorn(&mut text, unprepared);
     }
-    let layout = i.distribution.distribution().layout();
+    let layout = i.distribution.layout();
     push(&mut text, "When the node is Ready, here:");
     push(
         &mut text,
@@ -444,7 +437,7 @@ fn duration(ttl: Duration) -> String {
 ///
 /// When the `apiServer` section cannot be serialised.
 fn config(i: &Instructions<'_>) -> Result<String, PlanError> {
-    let distribution = i.distribution.distribution();
+    let distribution = i.distribution;
     let mut lines = vec![format!("distribution: {}", distribution.id())];
     if let Some(version) = i.version.filter(|v| *v != distribution.pinned_version()) {
         lines.push(format!("version: {version}"));
@@ -506,7 +499,7 @@ mod tests {
     #[test]
     fn what_node_add_prints_for_a_worker() {
         let i = Instructions {
-            distribution: Rancher::K3s,
+            distribution: Distribution::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
             token: &worker_token(),
@@ -539,7 +532,7 @@ mod tests {
             ),
         ] {
             let i = Instructions {
-                distribution: Rancher::K3s,
+                distribution: Distribution::K3s,
                 server: "https://10.0.1.10:6443",
                 role,
                 token: &token,
@@ -561,7 +554,7 @@ mod tests {
     #[test]
     fn the_pasted_configuration_joins_the_cluster_at_its_release() {
         let i = Instructions {
-            distribution: Rancher::Rke2,
+            distribution: Distribution::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Worker,
             token: &worker_token(),
@@ -606,7 +599,7 @@ mod tests {
         .unwrap();
         let token = Token::Server(format!("K10{HASH}::server:0123456789abcdef"));
         let i = Instructions {
-            distribution: Rancher::Rke2,
+            distribution: Distribution::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Server,
             token: &token,
@@ -637,7 +630,7 @@ mod tests {
     #[test]
     fn a_cluster_at_the_pin_gives_the_new_node_no_version_so_it_follows_the_pin() {
         let i = Instructions {
-            distribution: Rancher::K3s,
+            distribution: Distribution::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
             token: &worker_token(),
@@ -656,7 +649,7 @@ mod tests {
 
     fn longhorn_text(unprepared: &Unprepared) -> String {
         instructions(&Instructions {
-            distribution: Rancher::Rke2,
+            distribution: Distribution::Rke2,
             server: "https://10.0.1.10:9345",
             role: Role::Worker,
             token: &worker_token(),
@@ -725,7 +718,7 @@ mod tests {
     #[test]
     fn a_prepared_server_gets_no_longhorn_step() {
         let i = Instructions {
-            distribution: Rancher::K3s,
+            distribution: Distribution::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
             token: &worker_token(),
@@ -754,7 +747,7 @@ mod tests {
 
     fn pipe_line(role: Role, token: &Token, ttl: Duration, address: Option<&str>) -> String {
         let text = instructions(&Instructions {
-            distribution: Rancher::K3s,
+            distribution: Distribution::K3s,
             server: "https://10.0.1.10:6443",
             role,
             token,
@@ -795,7 +788,7 @@ mod tests {
 
     fn join_config() -> String {
         config(&Instructions {
-            distribution: Rancher::K3s,
+            distribution: Distribution::K3s,
             server: "https://10.0.1.10:6443",
             role: Role::Worker,
             token: &worker_token(),

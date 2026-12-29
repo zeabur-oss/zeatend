@@ -76,8 +76,8 @@ fn release_numbers(tag: &str) -> Option<[u32; 4]> {
     Some(numbers)
 }
 
-/// The release tag in the `--version` output of K3s, RKE2 or `KubeSolo`: `v1.36.5+k3s1` in
-/// `k3s version v1.36.5+k3s1 (abc)`, `v1.2.3` in `KubeSolo`'s `{"version":"v1.2.3",...}`.
+/// The release tag in the `--version` output of K3s or RKE2: `v1.36.5+k3s1` in
+/// `k3s version v1.36.5+k3s1 (abc)`.
 #[must_use]
 pub fn release_tag(version_output: &str) -> Option<String> {
     version_output
@@ -127,8 +127,7 @@ pub fn check_release(
 /// Stops an `apply` that moves the cluster's Kubernetes further than the skew policy allows.
 ///
 /// `running` is what the cluster's API server reports, `planned` what this node would run. A
-/// server, or a single `KubeSolo` node, moves at most one minor version; a worker never runs a
-/// newer minor than the API server.
+/// server moves at most one minor version; a worker never runs a newer minor than the API server.
 ///
 /// # Errors
 ///
@@ -147,18 +146,7 @@ pub fn check_kubernetes(
             running: running.to_string(),
             planned: format!("1.{}", planned.minor),
             next: format!("1.{}", running.minor + 1),
-            how: match distribution {
-                Distribution::KubeSolo => format!(
-                    "apply a zeatend release that installs Kubernetes 1.{} first",
-                    running.minor + 1
-                ),
-                Distribution::K3s | Distribution::Rke2 => format!(
-                    "set version to a {} release of Kubernetes 1.{} and apply, then remove it \
-                     and apply again",
-                    distribution.title(),
-                    running.minor + 1
-                ),
-            },
+            title: distribution.title(),
         }),
         Role::Worker if planned.minor > running.minor => Err(PlanError::WorkerAhead {
             running: running.to_string(),
@@ -170,8 +158,6 @@ pub fn check_kubernetes(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
     use crate::record::ZEATEND_VERSION;
 
@@ -222,12 +208,10 @@ mod tests {
             "{error}"
         );
 
-        let solo = record("kubesolo", "v1.3.0");
-        assert!(check_release(None, Some(&solo), Distribution::KubeSolo, "v1.2.9").is_err());
-        assert!(check_release(None, Some(&solo), Distribution::KubeSolo, "v1.3.1").is_ok());
+        let rke2 = record("rke2", "v1.3.0+rke2r1");
         assert!(check_release(None, None, Distribution::K3s, "v1.0.0+k3s1").is_ok());
         assert!(
-            check_release(None, Some(&solo), Distribution::K3s, "v1.0.0+k3s1").is_ok(),
+            check_release(None, Some(&rke2), Distribution::K3s, "v1.0.0+k3s1").is_ok(),
             "another distribution's record is not compared"
         );
     }
@@ -286,14 +270,6 @@ mod tests {
         assert_eq!(
             release_tag("rke2 version v1.36.5+rke2r1 (abc)\n").as_deref(),
             Some("v1.36.5+rke2r1")
-        );
-        assert_eq!(
-            release_tag(
-                &json!({"level": "info", "version": "v1.2.3", "message": "kubesolo version"})
-                    .to_string()
-            )
-            .as_deref(),
-            Some("v1.2.3")
         );
         assert_eq!(release_tag("no version here"), None);
     }
