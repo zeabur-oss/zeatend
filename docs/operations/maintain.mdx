@@ -134,9 +134,33 @@ Zeatend doesn't take backups. Back up two things: the cluster's datastore, and t
 | RKE2 | etcd. Each server takes a snapshot at 00:00 and 12:00 and keeps 5, in `/var/lib/rancher/rke2/server/db/snapshots/`. | Copy the snapshots and the token `/var/lib/rancher/rke2/server/token` off the server. `sudo rke2 etcd-snapshot save` takes one now. |
 | KubeSolo | SQLite in `/var/lib/kubesolo/kine/db/` | `/var/lib/kubesolo`, which also holds the certificates, with KubeSolo stopped. |
 
-A backup without its token can't be restored. Keep both off the server, and keep them as secret as the admin kubeconfig. The [K3s](https://docs.k3s.io/datastore/backup-restore) and [RKE2](https://docs.rke2.io/datastore/backup_restore) docs show how to restore.
+A backup without its token can't be restored. Keep both off the server, together with a copy of `/etc/zeatend/config.yaml`, and keep them as secret as the admin kubeconfig. The [K3s](https://docs.k3s.io/datastore/backup-restore) and [RKE2](https://docs.rke2.io/datastore/backup_restore) docs show how to restore.
 
 Volumes on the default `local-path` storage class are folders on the node that created them, such as `/var/lib/rancher/k3s/storage`. See [Files Zeatend writes](../reference/hosts.mdx#files-zeatend-writes).
+
+### Restore K3s on SQLite to a new server
+
+Put the backup in place before you install K3s. K3s refuses to start when the folder of an existing installation is newer than the restored data: `newer than datastore and could cause a cluster outage`.
+
+You need the `db` folder, the `token` file and your copy of `/etc/zeatend/config.yaml`. On the new server, as root:
+
+1. [Install Zeatend](../get-started/install.mdx), but don't run `zeatend apply` yet. Put `config.yaml` in `/etc/zeatend/`. If it contains the old server's address, update it.
+2. Copy the backup to where K3s reads it, then install K3s:
+
+   ```sh
+   mkdir -p /var/lib/rancher/k3s/server
+   cp -a db token /var/lib/rancher/k3s/server/
+   zeatend apply
+   ```
+
+3. If the new server has a different hostname, delete the old node. Its pods start on the new server after about a minute:
+
+   ```sh
+   kubectl get nodes
+   kubectl delete node <old node>
+   ```
+
+The datastore holds the Kubernetes objects, including Secrets, but not the files in volumes. Point your DNS records to the new server, then restore the volumes and databases from their own backups.
 
 ## Before a reboot
 
