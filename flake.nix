@@ -93,6 +93,16 @@
             '';
           };
         }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # The cluster tests in a virtual machine (scripts/ci/cluster-vm.sh)
+          vm = pkgs.mkShell {
+            inputsFrom = [ inputs.self.devShells.${system}.default ];
+            packages = with pkgs; [
+              cloud-utils
+              qemu_kvm
+            ];
+          };
+        }
       );
 
       formatter = forEachSupportedSystem ({ pkgs, ... }: pkgs.nixfmt);
